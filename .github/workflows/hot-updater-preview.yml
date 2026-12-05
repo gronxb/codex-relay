@@ -1,4 +1,4 @@
-# Hot Updater 1.2 sandbox QA (Hot Updater 1.2.0-rc.60 from npm, actions/preview at its release commit).
+# Hot Updater 1.2 sandbox QA for candidate a1f868bd. The two store steps run only on PR #134.
 # The documented parallel preview: three build jobs run at once (Android's sandbox .apk on
 # Linux, the iPhone's ad hoc .ipa and the Simulator .app on macOS), a Linux job deploys the
 # one iOS bundle after both iOS builds, and a last job writes the one comment from every
@@ -77,7 +77,7 @@ jobs:
       - name: Cap the Kotlin daemon's heap
         run: mkdir -p ~/.gradle && echo "kotlin.daemon.jvmargs=-Xmx2g" >> ~/.gradle/gradle.properties
       - id: preview
-        uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           platforms: android
@@ -87,6 +87,27 @@ jobs:
           comment: false
           working-directory: apps/mobile
           cli: pnpm exec hot-updater
+      - name: Submit sandbox AAB to Play internal
+        if: ${{ github.event.pull_request.number == 134 }}
+        id: play-internal
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
+        with:
+          console-url: https://codex-relay.gron-studio.com
+          platforms: android
+          android-scheme: play
+          android-submit: play-internal
+          channel: pr-134
+          deploy: false
+          comment: false
+          working-directory: apps/mobile
+          cli: pnpm exec hot-updater
+      - name: Verify Play internal submission
+        if: ${{ github.event.pull_request.number == 134 }}
+        env:
+          PREVIEWS: ${{ steps.play-internal.outputs.previews }}
+        run: |
+          jq -e 'length == 1 and .[0].sandbox.appId == "com.gronstudio.codexrelay" and .[0].store.url == "https://play.google.com/apps/testing/com.gronstudio.codexrelay.sandbox" and .[0].nativeBuild.artifactKind == "aab" and .[0].store.destination == "play-internal" and .[0].store.state == "ready"' <<<"$PREVIEWS" >/dev/null
+          jq -c '.[0] | {platform, built, nativeBuild: .nativeBuild.id, target: .target.fingerprintHash, store: (.store | {destination, state, version, group})}' <<<"$PREVIEWS" >> "$GITHUB_STEP_SUMMARY"
 
   ios-adhoc:
     if: github.event.action != 'closed'
@@ -132,7 +153,7 @@ jobs:
           pnpm exec hot-updater secrets pull --only HOT_UPDATER_API_KEY --out .env.hotupdater.rc22 --force < /dev/null
           grep -c '^HOT_UPDATER_API_KEY=.' .env.hotupdater.rc22
       - id: preview
-        uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           platforms: ios
@@ -143,6 +164,28 @@ jobs:
           comment: false
           working-directory: apps/mobile
           cli: pnpm exec hot-updater
+      - name: Submit sandbox IPA to TestFlight internal
+        if: ${{ github.event.pull_request.number == 134 }}
+        id: testflight
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
+        with:
+          console-url: https://codex-relay.gron-studio.com
+          platforms: ios
+          ios-scheme: testflight
+          ios-submit: testflight
+          ios-testflight-group: mine
+          channel: pr-134
+          deploy: false
+          comment: false
+          working-directory: apps/mobile
+          cli: pnpm exec hot-updater
+      - name: Verify TestFlight internal submission
+        if: ${{ github.event.pull_request.number == 134 }}
+        env:
+          PREVIEWS: ${{ steps.testflight.outputs.previews }}
+        run: |
+          jq -e 'length == 1 and .[0].sandbox.appId == "com.gronstudio.codexrelay" and .[0].nativeBuild.artifactKind == "ipa" and .[0].store.destination == "testflight" and (.[0].store.state == "ready" or .[0].store.state == "processing")' <<<"$PREVIEWS" >/dev/null
+          jq -c '.[0] | {platform, built, nativeBuild: .nativeBuild.id, target: .target.fingerprintHash, store: (.store | {destination, state, version, group})}' <<<"$PREVIEWS" >> "$GITHUB_STEP_SUMMARY"
 
   ios-simulator:
     if: github.event.action != 'closed'
@@ -188,7 +231,7 @@ jobs:
           pnpm exec hot-updater secrets pull --only HOT_UPDATER_API_KEY --out .env.hotupdater.rc22 --force < /dev/null
           grep -c '^HOT_UPDATER_API_KEY=.' .env.hotupdater.rc22
       - id: preview
-        uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           platforms: ios
@@ -237,7 +280,7 @@ jobs:
           pnpm exec hot-updater secrets pull --only HOT_UPDATER_API_KEY --out .env.hotupdater.rc22 --force < /dev/null
           grep -c '^HOT_UPDATER_API_KEY=.' .env.hotupdater.rc22
       - id: preview
-        uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+        uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           platforms: ios
@@ -256,7 +299,7 @@ jobs:
     if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+      - uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           mode: comment
@@ -299,7 +342,7 @@ jobs:
           umask 077
           pnpm exec hot-updater secrets pull --only HOT_UPDATER_API_KEY --out .env.hotupdater.rc22 --force < /dev/null
           grep -c '^HOT_UPDATER_API_KEY=.' .env.hotupdater.rc22
-      - uses: gronxb/hot-updater/actions/preview@3c73ae6eb7b1e1e1fc831abd18ca2531d3f19d54
+      - uses: gronxb/hot-updater/actions/preview@a1f868bd74155864862270513c446f37a9fb042c
         with:
           console-url: https://codex-relay.gron-studio.com
           working-directory: apps/mobile

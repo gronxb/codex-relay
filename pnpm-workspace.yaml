@@ -18,12 +18,16 @@ minimumReleaseAge: 0
 
 overrides:
   "@libsql/isomorphic-ws>ws": 8.21.0
-  # QA only: Hot Updater 1.2.0-rc.60 from npm, exact, for every package the app pulls in.
-  "@hot-updater/react-native": 1.2.0-rc.60
-  "@hot-updater/android-helper": 1.2.0-rc.60
-  "@hot-updater/apple-helper": 1.2.0-rc.60
-  "@hot-updater/cli-tools": 1.2.0-rc.60
-  hot-updater: 1.2.0-rc.60
-  "@hot-updater/protocol": 1.2.0-rc.60
-  "@hot-updater/plugin-core": 1.2.0-rc.60
-  "@hot-updater/server": 1.2.0-rc.60
+  # QA base tarballs from PR #2080 share the source tree of fda10bc9d.
+  # The Swift-only SDK patch below advances the runtime to a1f868bd.
+  "@hot-updater/react-native": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/react-native@6c7e183"
+  "@hot-updater/android-helper": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/android-helper@6c7e183"
+  "@hot-updater/apple-helper": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/apple-helper@6c7e183"
+  "@hot-updater/cli-tools": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/cli-tools@6c7e183"
+  hot-updater: "https://pkg.pr.new/gronxb/hot-updater/hot-updater@6c7e183"
+  "@hot-updater/protocol": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/protocol@6c7e183"
+  "@hot-updater/plugin-core": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/plugin-core@6c7e183"
+  "@hot-updater/server": "https://pkg.pr.new/gronxb/hot-updater/@hot-updater/server@6c7e183"
+
+patchedDependencies:
+  "@hot-updater/react-native@1.2.0-rc.65": patches/hot-updater-react-native-a1f868bd.patch

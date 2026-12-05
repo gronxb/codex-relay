@@ -1,0 +1,21 @@
+diff --git a/ios/HotUpdater/Internal/HotUpdaterNativeUpdates.swift b/ios/HotUpdater/Internal/HotUpdaterNativeUpdates.swift
+index 2e5178312..2e8ca59f6 100644
+--- a/ios/HotUpdater/Internal/HotUpdaterNativeUpdates.swift
++++ b/ios/HotUpdater/Internal/HotUpdaterNativeUpdates.swift
+@@ -334,3 +334,6 @@ public final class HotUpdaterNativeUpdateBridge: NSObject {
+-    /// bundle. The same checker and staging as `checkForUpdate`.
+-    func checkForUpdateOlderThanBuiltIn(_ options: HotUpdaterCheckOptions) async throws -> HotUpdaterUpdate? {
+-        try await checker.checkForUpdate(NativeCheckRequest(self.options, options, allowsOlderThanBuiltIn: true)).map(HotUpdaterUpdate.init)
++    /// bundle. The sandbox uses native-core options directly; the public
++    /// Objective-C check still uses `HotUpdaterCheckOptions`.
++    func checkForUpdateOlderThanBuiltIn(_ options: RuntimeCheckOptions) async throws -> HotUpdaterUpdate? {
++        try await checker.checkForUpdate(
++            NativeCheckRequest(self.options.runtimeOptions, options, allowsOlderThanBuiltIn: true)
++        ).map(HotUpdaterUpdate.init)
+diff --git a/ios/HotUpdater/Sandbox/HotUpdaterSandboxLiveHost.swift b/ios/HotUpdater/Sandbox/HotUpdaterSandboxLiveHost.swift
+index 17ba3a21a..9ebf2ce8d 100644
+--- a/ios/HotUpdater/Sandbox/HotUpdaterSandboxLiveHost.swift
++++ b/ios/HotUpdater/Sandbox/HotUpdaterSandboxLiveHost.swift
+@@ -265 +265 @@ final class HotUpdaterSandboxLiveHost: HotUpdaterSandboxHost {
+-        let check = HotUpdaterCheckOptions(updateStrategy: config.updateStrategy, channel: channel)
++        let check = RuntimeCheckOptions(updateStrategy: config.updateStrategy, channel: channel)
