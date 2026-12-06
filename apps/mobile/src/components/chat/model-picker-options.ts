@@ -82,10 +82,6 @@ export function selectedPowerSelection(
   );
 }
 
-export function defaultPowerSelection(selections: PowerSelection[]) {
-  return selections.find((selection) => selection.reasoningEffort === "medium") ?? selections[0];
-}
-
 export function powerSelectionLabel(selection: PowerSelection) {
   return reasoningTitle(selection.reasoningEffort);
 }

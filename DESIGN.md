@@ -176,12 +176,10 @@ All spacing derives from the existing `Spacing` constants.
   the legacy SDK launch boundary narrows reasoning to the SDK's supported set.
 - **Advanced return path**: whenever compact Power is available, Advanced shows
   a 44px header back action that returns to the gesture/detent control without
-  closing the sheet. A valid Power selection is preserved; an opaque custom
-  selection uses the existing default Power detent so the compact thumb and
-  label cannot disagree. The Advanced root begins directly with Model, Effort,
-  and Speed; it must not promote `Reset to default` as a leading action. If a
-  separate reset is introduced later, it belongs after those settings as a
-  low-emphasis footer action and must not double as navigation.
+  closing the sheet. It preserves the selected model and effort. Power shows
+  `Custom` for selections outside its presets. The Advanced root begins directly
+  with Model, Effort, and Speed. Any reset action belongs after those settings
+  as a low-emphasis footer action, separate from navigation.
 - **Sheet sizing**: compact Power and the three-row Advanced root use measured
   content height. Advanced sections can grow and scroll up to the 94% maximum;
   collapsed controls must never inherit that expanded empty height.
