@@ -1,3 +1,4 @@
+import { StringDecoder } from "node:string_decoder";
 import {
   ArchiveThreadResponseSchema,
   ChatMessageSchema,
@@ -7035,24 +7036,27 @@ function readRolloutThreadMessages(
   const handledApplyPatchCallIds = new Set<string>();
   const pendingApplyPatchChanges: RolloutPatchChange[] = [];
   let activeTurnId: string | undefined;
-  const lines = readFileSync(rolloutPath, "utf8").split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]!;
-    const lineNumber = index + 1;
-    if (!line.trim()) {
-      continue;
+    let lineNumber = 0;
+
+  const processLine = (line: string) => {
+    lineNumber += 1;
+
+    if (!line.trim() || !isRolloutMessageLine(line)) {
+      return;
     }
-    if (!isRolloutMessageLine(line)) {
-      continue;
-    }
+
     try {
       const record = JSON.parse(line) as {
         payload?: Record<string, unknown>;
         timestamp?: unknown;
         type?: unknown;
       };
-      activeTurnId = firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
+
+      activeTurnId =
+        firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
+
       rememberRolloutApplyPatchInput(record, applyPatchInputs);
+
       collectRolloutApplyPatchOutput(
         record,
         workspacePath,
@@ -7060,6 +7064,7 @@ function readRolloutThreadMessages(
         handledApplyPatchCallIds,
         pendingApplyPatchChanges,
       );
+
       if (isRolloutTaskComplete(record) && pendingApplyPatchChanges.length > 0) {
         collected.push(
           rolloutApplyPatchSummaryMessage(
@@ -7069,10 +7074,12 @@ function readRolloutThreadMessages(
             pendingApplyPatchChanges,
           ),
         );
+
         pendingApplyPatchChanges.length = 0;
         activeTurnId = undefined;
-        continue;
+        return;
       }
+
       const message = rolloutRecordMessage(
         threadId,
         record,
@@ -7080,25 +7087,74 @@ function readRolloutThreadMessages(
         workspacePath,
         activeTurnId,
       );
+
       if (isRolloutTaskComplete(record)) {
         activeTurnId = undefined;
       }
+
       if (!message) {
-        continue;
+        return;
       }
+
       collected.push(message);
+
       const patchApplyEndCallId = rolloutPatchApplyEndCallId(record);
+
       if (patchApplyEndCallId) {
         handledApplyPatchCallIds.add(patchApplyEndCallId);
+
         pendingApplyPatchChanges.splice(
           0,
           pendingApplyPatchChanges.length,
-          ...pendingApplyPatchChanges.filter((change) => change.callId !== patchApplyEndCallId),
+          ...pendingApplyPatchChanges.filter(
+            (change) => change.callId !== patchApplyEndCallId,
+          ),
         );
       }
     } catch {
       // Ignore corrupt/incomplete JSONL lines; the active writer can append while we read.
     }
+  };
+
+  const descriptor = openSync(rolloutPath, "r");
+  const buffer = Buffer.allocUnsafe(64 * 1024);
+  const decoder = new StringDecoder("utf8");
+
+  let pendingLine = "";
+
+  try {
+    let bytesRead = 0;
+
+    while (
+      (bytesRead = readSync(
+        descriptor,
+        buffer,
+        0,
+        buffer.length,
+        null,
+      )) > 0
+    ) {
+      pendingLine += decoder.write(buffer.subarray(0, bytesRead));
+
+      let newlineIndex = pendingLine.indexOf("\n");
+
+      while (newlineIndex !== -1) {
+        processLine(
+          pendingLine.slice(0, newlineIndex).replace(/\r$/, ""),
+        );
+
+        pendingLine = pendingLine.slice(newlineIndex + 1);
+        newlineIndex = pendingLine.indexOf("\n");
+      }
+    }
+
+    pendingLine += decoder.end();
+
+    if (pendingLine.length > 0) {
+      processLine(pendingLine.replace(/\r$/, ""));
+    }
+  } finally {
+    closeSync(descriptor);
   }
   return {
     messageCountLowerBound: collected.length,
