@@ -1,7 +1,7 @@
 {
   "ios": {
     "engine": "hot-updater/interface@1",
-    "hash": "e49f2038a21f76e3a38de952eef94f914fcf9e2f0a53e371220467b3403397a2",
+    "hash": "2e95e22d2654674dc8fc84e4c98357d0c1be8ff1c6178b16e2e9670b8861e799",
     "sources": [
       {
         "type": "contents",
@@ -74,6 +74,15 @@
           "native-dependency"
         ],
         "hash": "f833c7e0ca1d391bb7fc8be9eea150ea9ff2fc820673e9d1a4aa737fb503cd1b"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-brightness",
+        "contents": "expo-brightness@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "08ae69b6a6de904dfe6e6a728534058c082aff3891c44adf012b31c5e4244bf8"
       },
       {
         "type": "contents",
@@ -845,7 +854,7 @@
   },
   "android": {
     "engine": "hot-updater/interface@1",
-    "hash": "26dbb3411393b1c79e335c7e908f4be415209a5d84d0b066b9ec5691f4b91042",
+    "hash": "f57747978b696a72275ff4085fa108efb000302f9579c0339ff785737968a366",
     "sources": [
       {
         "type": "contents",
@@ -918,6 +927,15 @@
           "native-dependency"
         ],
         "hash": "f833c7e0ca1d391bb7fc8be9eea150ea9ff2fc820673e9d1a4aa737fb503cd1b"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-brightness",
+        "contents": "expo-brightness@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "08ae69b6a6de904dfe6e6a728534058c082aff3891c44adf012b31c5e4244bf8"
       },
       {
         "type": "contents",

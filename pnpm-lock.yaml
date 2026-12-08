@@ -270,6 +270,9 @@ importers:
       expo:
         specifier: 58.0.2
         version: 58.0.2(6d7feb0e801219705edfe2cd2bf3c151)
+      expo-brightness:
+        specifier: 58.0.2
+        version: 58.0.2(expo@58.0.2)(react-native@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
       expo-build-properties:
         specifier: 58.0.9
         version: 58.0.9(expo@58.0.2)
@@ -6067,6 +6070,12 @@ packages:
     peerDependencies:
       expo: '*'
       react: '*'
+      react-native: '*'
+
+  expo-brightness@58.0.2:
+    resolution: {integrity: sha512-daZgKhKkVKXVz9NdDny02DSG+8SOu3+vJe8twAnTFcPFU7UWTt4HTanzjRI2bSPKkMQMPxR4kh4M+rrW50UAQw==}
+    peerDependencies:
+      expo: '*'
       react-native: '*'
 
   expo-build-properties@58.0.9:
@@ -17176,6 +17185,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
       - typescript
+
+  expo-brightness@58.0.2(expo@58.0.2)(react-native@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)):
+    dependencies:
+      expo: 58.0.2(6d7feb0e801219705edfe2cd2bf3c151)
+      react-native: 0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
 
   expo-build-properties@58.0.9(expo@58.0.2):
     dependencies:
