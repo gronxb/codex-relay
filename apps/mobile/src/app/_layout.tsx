@@ -17,6 +17,8 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { DemoScreen } from "@/demo/demo-screen";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { HotUpdaterOtaTestBanner } from "@/components/hot-updater-ota-test-banner";
 import { useInitialPushNotificationRegistration } from "@/hooks/use-initial-push-notification-registration";
 import { hotUpdater } from "@/lib/hot-updater";
@@ -287,4 +289,16 @@ async function refreshRemoteConfig() {
   }
 }
 
-export default TabLayout;
+// The OTA demo shows one scene instead of the app.
+function DemoLayout() {
+  useEffect(() => {
+    void SplashScreen.hideAsync();
+  }, []);
+  return (
+    <SafeAreaProvider>
+      <DemoScreen />
+    </SafeAreaProvider>
+  );
+}
+
+export default DemoLayout;

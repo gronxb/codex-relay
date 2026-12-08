@@ -8,7 +8,7 @@ const hotUpdaterApiKey =
 
 export default function appConfig(_context: ConfigContext): ExpoConfig {
   return {
-    name: "Codex Relay",
+    name: "OTA Demo",
     slug: "codex-relay",
     version: "1.7.0",
     orientation: "default",
@@ -40,7 +40,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#191919",
+        backgroundColor: "#F97316",
         foregroundImage: "./assets/images/android-icon-foreground.png",
         monochromeImage: "./assets/images/android-icon-monochrome.png",
       },
@@ -63,7 +63,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
       [
         "expo-splash-screen",
         {
-          backgroundColor: "#191919",
+          backgroundColor: "#F97316",
           image: "./assets/images/splash-icon.png",
           imageWidth: 112,
           android: {
