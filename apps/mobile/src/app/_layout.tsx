@@ -293,6 +293,9 @@ async function refreshRemoteConfig() {
 function DemoLayout() {
   useEffect(() => {
     void SplashScreen.hideAsync();
+    void checkForLaunchUpdate().catch((error: unknown) => {
+      addHotUpdaterLog("warning", "OTA launch check failed", hotUpdaterErrorDetails(error));
+    });
   }, []);
   return (
     <SafeAreaProvider>
