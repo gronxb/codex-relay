@@ -42,7 +42,7 @@ export default defineConfig({
       // channel it was built for (pr-<number> in a preview). Installs beside
       // the Play app.
       apk: {
-        packageName: "com.gronstudio.codexrelay",
+        packageName: "dev.hotupdater.otademo",
         aab: false,
         signing: { keystore: secret("release-keystore") },
         sandbox: true,
@@ -50,7 +50,7 @@ export default defineConfig({
       // The same sandbox app as an .aab for Google Play internal testing
       // (com.gronstudio.codexrelay.sandbox).
       play: {
-        packageName: "com.gronstudio.codexrelay",
+        packageName: "dev.hotupdater.otademo",
         signing: { keystore: secret("release-keystore") },
         sandbox: true,
       },
@@ -60,8 +60,8 @@ export default defineConfig({
       // Signed with automatic signing through the App Store Connect API key
       // stored as asc-api-key (team Q3QT4ZF343).
       testflight: {
-        bundleIdentifier: "com.gronstudio.codexrelay",
-        scheme: "CodexRelay",
+        bundleIdentifier: "dev.hotupdater.otademo",
+        scheme: "OTADemo",
         installPods: true,
         signing: { ascApiKey: secret("asc-api-key") },
         sandbox: true,
@@ -69,8 +69,8 @@ export default defineConfig({
       // The same sandbox app exported for registered iPhones (ad hoc), to install
       // from the Console's build page.
       adhoc: {
-        bundleIdentifier: "com.gronstudio.codexrelay",
-        scheme: "CodexRelay",
+        bundleIdentifier: "dev.hotupdater.otademo",
+        scheme: "OTADemo",
         installPods: true,
         exportOptionsPlist: "./ExportOptions.adhoc.plist",
         signing: { ascApiKey: secret("asc-api-key") },
@@ -79,8 +79,8 @@ export default defineConfig({
       // The same sandbox app as an iOS Simulator .app, the ad hoc build's
       // sibling: same bundle identifier and sandbox URL scheme, no signing.
       simulator: {
-        bundleIdentifier: "com.gronstudio.codexrelay",
-        scheme: "CodexRelay",
+        bundleIdentifier: "dev.hotupdater.otademo",
+        scheme: "OTADemo",
         configuration: "Release",
         installPods: true,
         simulator: true,

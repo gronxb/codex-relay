@@ -9,15 +9,15 @@ const hotUpdaterApiKey =
 export default function appConfig(_context: ConfigContext): ExpoConfig {
   return {
     name: "OTA Demo",
-    slug: "codex-relay",
+    slug: "ota-demo",
     version: "1.7.0",
     orientation: "default",
     icon: "./assets/images/icon.png",
-    scheme: "codex-relay",
+    scheme: "ota-demo",
     userInterfaceStyle: "automatic",
     ios: {
       icon: "./assets/images/icon.png",
-      bundleIdentifier: "com.gronstudio.codexrelay",
+      bundleIdentifier: "dev.hotupdater.otademo",
       // Hot Updater 1.2 sandbox QA: the team the TestFlight sandbox build signs with.
       appleTeamId: "Q3QT4ZF343",
       deploymentTarget: "16.4",
@@ -29,7 +29,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
         },
         ITSAppUsesNonExemptEncryption: false,
         NSLocalNetworkUsageDescription:
-          "Codex Relay uses the local network to connect this device to the Codex Relay server running on your computer.",
+          "OTA Demo uses the local network to reach a development server.",
         "UISupportedInterfaceOrientations~ipad": [
           "UIInterfaceOrientationPortrait",
           "UIInterfaceOrientationPortraitUpsideDown",
@@ -45,7 +45,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
         monochromeImage: "./assets/images/android-icon-monochrome.png",
       },
       predictiveBackGestureEnabled: false,
-      package: "com.gronstudio.codexrelay",
+      package: "dev.hotupdater.otademo",
       permissions: ["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"],
     },
     web: {
@@ -76,7 +76,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
         "expo-camera",
         {
           cameraPermission:
-            "Codex Relay uses the camera to scan QR codes that contain your local relay server address, for example to connect this device to the Codex Relay server running on your computer.",
+            "OTA Demo uses the camera to scan QR codes.",
           microphonePermission: false,
           recordAudioAndroid: false,
           barcodeScannerEnabled: true,
@@ -86,7 +86,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
         "expo-image-picker",
         {
           photosPermission:
-            "Codex Relay uses photo library access so you can attach images to a Codex chat, for example to ask Codex to inspect a screenshot.",
+            "OTA Demo uses photo library access to attach images.",
           microphonePermission: false,
         },
       ],
