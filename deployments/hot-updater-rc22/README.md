@@ -966,3 +966,12 @@ Before widening, a Release simulator build of app 1.6.2 with native code from SD
 After a dry run, `hot-updater bundle update 01a13d86-… --target-app-version 1.6.x --expected-revision 1 -y` widened it at 03:24:28Z: revision 2, catalog generation 38 → 39, with `1.6.2-ship.3` first for 1.6.0, 1.6.1 and 1.6.2. To undo the widening, set the target back to `1.6.2`.
 
 **Watch.** By 13:35Z, `1.6.2-ship.3` had 339 downloads and 92 applies, 54 of them on its own 1.0.7 JavaScript (53 on 1.6.2, 1 on 1.6.1), with no crash, rollback or recovery. Update failures stayed at 3.6% of downloads (12, all network or download errors from devices still running the rc.46 JavaScript), the same as the three days before the deploy (81 of 2,217).
+
+## 1.2.0 upgrade and native 1.7.0 (2026-12-10 KST)
+
+`apps/mobile` pins `hot-updater`, `@hot-updater/react-native`, `@hot-updater/cloudflare`, and `@hot-updater/expo` to `1.2.0` and bumps the native app version to `1.7.0`.
+
+1. Time Travel bookmark `00006013-00000002-0000513d-08fa9f1df19749355fb7898b77cb88e9` was taken first. The live D1 database (`codex-relay-rc22`, previously migrated through `1.2.0-rc.60`) already held `schema.core = 1.2.0`, `native_builds`, `ios_devices`, `ios_device_account`, `label_sequences`, and `releases.label`; the missing `releases.native_compatibility_key TEXT` column was added to match `0002_hot-updater_1.2.0.sql`.
+2. The `1.2.0` Worker was uploaded as version `dea6533f-c627-4b2f-9eef-6ae4efea758d` without traffic, verified on its preview URL (`verify-server.mjs`: version matches manifest, anonymous catalog 401, authenticated catalog 200), and routed 100% of traffic at `2026-12-10T05:41:25Z`.
+3. **Validation.** Scaffold doctor, infrastructure doctor (7/7), `verify-server.mjs`, and full `hot-updater doctor` against `https://codex-relay-ota-rc22.gron1gh1.workers.dev` all passed with `version: "1.2.0"` and `needsUpdate: false`.
+4. **Rollback.** `versions deploy e4f1a9d2-c57f-45f3-8a5a-282ddf49099f@100%` (previous `1.2.0-rc.60` Worker).

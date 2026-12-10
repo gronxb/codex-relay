@@ -5,13 +5,13 @@ operation-specific instructions and manifest.json before making changes.
 
 ## Establish the target
 
-- Before remote changes, check local tooling. The CLI needs Node 20.19+, but
-  app/provision-client-credential.mjs imports TypeScript and needs Node 22.18+
-  or Node 24+. Arrange that runtime for the helper before provisioning
-  resources; it can run separately from the app's Node version. Check the app's
+- Before remote changes, check local tooling. The CLI and
+  app/provision-client-credential.mjs, which imports TypeScript, need Node
+  22.23.4+, 24.22.1+, or 26.12.1+. Arrange that runtime before provisioning
+  resources; the helper can run separately from the app's Node version. Check the app's
   package-manager setup.
 
-- Inspect the workspace to locate the target React Native app, package manager,
+- Inspect the workspace to locate the target app, package manager,
   build plugin, existing Hot Updater config and any prior deployment.json. Use
   those findings and authenticated provider discovery before asking questions.
   If multiple apps/accounts/projects remain plausible, ask only for that choice.
@@ -123,9 +123,12 @@ command or generated files alone do not prove that a remote step is complete.
    config: merge its storage, database, and plugins, which are the deployed
    server's, so the CLI and console agree with the server. Import built-in
    plugin factories from `hot-updater/plugins` and list the matching calls in
-   `plugins`. Keep custom settings and the existing update strategy. Never
-   copy app/hotUpdater.ts into the app or add `server` to its config: the config
-   names no server code. Read ENVIRONMENT.md and fill only the applicable env.example
+   `plugins`. Keep custom settings and the existing update strategy.
+   An app without a config takes the scaffold's `updateStrategy: "fingerprint"`:
+   run `hot-updater fingerprint create` in the app and commit `fingerprint.json`,
+   which its native builds embed and deploy targets.
+   Keep app/hotUpdater.ts in the scaffold. The app config names the deployed
+   database, storage and plugins for the CLI and Console. Read ENVIRONMENT.md and fill only the applicable env.example
    settings in a local ignored .env.hotupdater, which the config loads
    before it reads them. Provider and signing credential values must not
    enter logs, manifests, instructions, browser URLs, or app bundles. Verify
@@ -142,7 +145,7 @@ command or generated files alone do not prove that a remote step is complete.
    from the directory whose .env.hotupdater contains the target provider
    settings: it loads that file before the credential helper's definition,
    which reads its database and storage settings as it loads. Use Node
-   22.18+ or Node 24+. Install the manifest.json packages where these files
+   22.23.4+, 24.22.1+, or 26.12.1+. Install the manifest.json packages where these files
    can resolve them (the default scaffold is nested in the app). From the app
    directory, run `node <scaffold-path>/app/provision-client-credential.mjs`.
    It registers the app's client API key through the plugin that
@@ -230,8 +233,9 @@ separate validation result.
   - Verify/record: config loads with the intended provider/build, the server check
     ran, and local bucket read access succeeded. Read access does not prove write
     permissions or an OTA deploy. A missing config or skipped check is incomplete.
-    `fixability: "blocked"` means doctor cannot perform an external repair itself;
-    continue authorized provider work when access and the required action are known.
+    Doctor only reports: each issue's resolution names the command or provider
+    work that resolves it; continue authorized provider work when access and the
+    required action are known.
   - Retry: repair the specific failed prerequisite. Pause only for missing access,
     unresolved choices or unsafe/unknown remote state.
 
@@ -239,8 +243,9 @@ separate validation result.
   - Requires: common.verify and common.local.
   - Run: resolve and download an existing artifact when available; the server
     scope does not test download signing. Do not publish an OTA merely to pass
-    setup. Complete App integration above when requested: JS initialization and
-    update checks, Expo prebuild or Bare/Rock native wiring, and expo-updates
+    setup. Complete App integration above when requested.
+    Check JS initialization and
+    update checks, Expo prebuild or React Native CLI/Rock native wiring, and expo-updates
     compatibility. A native release OTA check is a separate result.
   - For setup, finish with a ready-to-copy client configuration, like the final
     output of hot-updater init.
@@ -269,9 +274,9 @@ separate validation result.
     imports, and that it does not check for updates by itself.
     Without its client plugins, the app sends the server's plugins nothing.
     Show the check with the app's actual strategy, for example
-    `export default hotUpdater.wrap({ updateStrategy: "appVersion" })(App);`
+    `export default hotUpdater.wrap({ updateStrategy: "fingerprint" })(App);`
     around the app's root, or
-    `hotUpdater.checkForUpdate({ updateStrategy: "fingerprint" })` in the
+    `hotUpdater.checkForUpdate({ updateStrategy: "appVersion" })` in the
     app's own update flow. Preserve existing initialization options and
     plugins, and keep a single init call.
     Include this handoff for infrastructure-only setup too, with app integration

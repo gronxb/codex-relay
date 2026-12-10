@@ -9,7 +9,7 @@
     "bucketName": "codex-relay-rc22-storage"
   },
   "baseUrl": "https://codex-relay-ota-rc22.gron1gh1.workers.dev",
-  "deployedServerVersion": "1.0.7",
+  "deployedServerVersion": "1.2.0",
   "pendingStep": null,
   "verifiedSteps": [
     {
@@ -3140,6 +3140,47 @@
         "consoleUrlStatus": 200
       },
       "checkedAt": "2026-10-15T02:58:00Z"
+    },
+    {
+      "id": "upgrades/1.2.0.md/cf.schema",
+      "action": "Add releases.native_compatibility_key column to align live rc.60 D1 schema with 1.2.0",
+      "target": {
+        "accountId": "e8488f1eee751a6aa2d4831c5de1c3dc",
+        "d1DatabaseId": "c506b378-f360-4787-8888-1c6183d58a2b",
+        "d1DatabaseName": "codex-relay-rc22",
+        "timeTravelBookmark": "00006013-00000002-0000513d-08fa9f1df19749355fb7898b77cb88e9"
+      },
+      "observation": "Live D1 already had 1.2.0 tables, indexes, releases.label and schema.core=1.2.0 from rc.60; added missing releases.native_compatibility_key TEXT column.",
+      "checkedAt": "2026-12-10T05:40:10Z"
+    },
+    {
+      "id": "v1.2.0:cutover",
+      "action": "Upload and route 100% of traffic to Hot Updater 1.2.0 Worker version dea6533f",
+      "target": {
+        "workerName": "codex-relay-ota-rc22",
+        "previousVersionId": "e4f1a9d2-c57f-45f3-8a5a-282ddf49099f",
+        "deploymentVersion": "dea6533f-c627-4b2f-9eef-6ae4efea758d"
+      },
+      "observation": "Preview URL verified (version 1.2.0, anonymous catalog 401, authenticated catalog 200), then deployed at 100% traffic.",
+      "checkedAt": "2026-12-10T05:41:25Z"
+    },
+    {
+      "id": "common.verify.v1.2.0",
+      "action": "Verify 1.2.0 scaffold, infrastructure, and live server",
+      "target": {
+        "serverVersion": "1.2.0",
+        "baseUrl": "https://codex-relay-ota-rc22.gron1gh1.workers.dev",
+        "platform": "ios",
+        "channel": "production",
+        "appVersion": "1.6.2"
+      },
+      "observation": {
+        "scaffoldDoctorPassed": true,
+        "infrastructureDoctorPassed": true,
+        "appDoctorPassed": true,
+        "version": "1.2.0"
+      },
+      "checkedAt": "2026-12-10T05:42:43Z"
     }
   ]
 }

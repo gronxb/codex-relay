@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import path from "node:path";
-//#region ../protocol/dist/index.mjs
+//#region ../protocol/dist/uuid-kZvLA0Ly.mjs
 const LETTER_DASH_NUMBER = "[a-zA-Z0-9-]";
 const NUMERIC_IDENTIFIER = String.raw`0|[1-9]\d*`;
 const NUMERIC_IDENTIFIER_LOOSE = String.raw`\d+`;
@@ -165,6 +165,18 @@ function parseReleaseCatalogScopeKey(scopeKey) {
 }
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const isUUIDv7 = (value) => typeof value === "string" && UUID_V7_PATTERN.test(value);
+//#endregion
+//#region ../protocol/dist/index.mjs
+/**
+* The wire format of an opaque native compatibility key: 1 to 128 ASCII
+* letters, digits, `.`, `_`, `:`, or `-`. The adapter and SDK own the key's
+* derivation. The protocol validates its shape but does not interpret it.
+* A malformed descriptor key invalidates the catalog, and the server
+* refuses a release that specifies one.
+*/
+const NATIVE_COMPATIBILITY_KEY_PATTERN = /^[0-9A-Za-z._:-]{1,128}$/;
+/** Whether `value` is a native target in `NATIVE_COMPATIBILITY_KEY_PATTERN`'s form. */
+const isNativeCompatibilityKey = (value) => typeof value === "string" && NATIVE_COMPATIBILITY_KEY_PATTERN.test(value);
 /** The largest release catalog response body a client accepts, in UTF-8 bytes. */
 const MAX_RELEASE_CATALOG_WIRE_BYTES = 528384;
 /** The length of `value` in UTF-8 bytes, without an encoder the device may lack. */
@@ -181,11 +193,22 @@ const getUtf8ByteLength = (value) => {
 	}
 	return bytes;
 };
+/**
+* A release label as it crosses the device boundary: a positive safe
+* integer, or null for anything else, such as a server before labels or a
+* label in a form a later release may send. A label is for display only, so
+* one in another form never makes a catalog or a receipt invalid.
+*/
+const readReleaseLabel = (value) => Number.isSafeInteger(value) && value >= 1 ? value : null;
+/** Drops a descriptor's label that `readReleaseLabel` reads as none. */
+const keepValidLabel = (descriptor) => {
+	if ("label" in descriptor && readReleaseLabel(descriptor.label) === null) delete descriptor.label;
+};
 const isStringArray = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string");
 const isValidReleaseDescriptor = (value) => {
 	if (value === null || typeof value !== "object") return false;
 	const descriptor = value;
-	return isUUIDv7(descriptor.releaseId) && descriptor.kind === "BUNDLE" && typeof descriptor.bundleId === "string" && Number.isSafeInteger(descriptor.rolloutCohortCount) && descriptor.rolloutCohortCount >= 0 && descriptor.rolloutCohortCount <= 1e3 && isStringArray(descriptor.targetCohorts) && descriptor.targetCohorts.length <= 100 && typeof descriptor.shouldForceUpdate === "boolean" && (descriptor.message === null || typeof descriptor.message === "string");
+	return isUUIDv7(descriptor.releaseId) && descriptor.kind === "BUNDLE" && typeof descriptor.bundleId === "string" && Number.isSafeInteger(descriptor.rolloutCohortCount) && descriptor.rolloutCohortCount >= 0 && descriptor.rolloutCohortCount <= 1e3 && isStringArray(descriptor.targetCohorts) && descriptor.targetCohorts.length <= 100 && typeof descriptor.shouldForceUpdate === "boolean" && (descriptor.message === null || typeof descriptor.message === "string") && (!("nativeCompatibilityKey" in descriptor) || isNativeCompatibilityKey(descriptor.nativeCompatibilityKey));
 };
 /** Whether the catalog is the expected scope's. */
 const hasExpectedReleaseCatalogScope = (catalog, expected) => {
@@ -208,6 +231,7 @@ const parseReleaseCatalog = (body, expectedScope) => {
 		const catalog = JSON.parse(body);
 		if (catalog.schemaVersion !== 1 || typeof catalog.catalogId !== "string" || catalog.catalogId.length === 0 || typeof catalog.scopeKey !== "string" || !Number.isSafeInteger(catalog.generation) || (catalog.generation ?? 0) < 1 || typeof catalog.catalogHash !== "string" || !/^sha256:[0-9a-f]{64}$/.test(catalog.catalogHash) || catalog.fallbackPolicy !== "BUILTIN_IF_ACTIVE_INELIGIBLE" || !Array.isArray(catalog.releases) || !catalog.releases.every(isValidReleaseDescriptor) || !Array.isArray(catalog.rollbackReleases) || !catalog.rollbackReleases.every(isValidReleaseDescriptor)) return null;
 		if (!hasExpectedReleaseCatalogScope(catalog, expectedScope)) return null;
+		for (const descriptor of [...catalog.releases, ...catalog.rollbackReleases]) keepValidLabel(descriptor);
 		if (new Set([...catalog.releases, ...catalog.rollbackReleases].flatMap((release) => release.targetCohorts)).size > 512) return null;
 		return catalog;
 	} catch {
