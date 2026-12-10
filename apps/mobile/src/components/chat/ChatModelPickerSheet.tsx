@@ -5,12 +5,10 @@ import { AppBottomSheet } from "@/components/ui/bottom-sheet";
 
 import { AdvancedModelOptions, type AdvancedSection } from "./AdvancedModelOptions";
 import {
-  defaultPowerSelection,
   fastServiceTierForModel,
   modelPickerSheetPresentation,
   powerSelectionsForModels,
   selectedPowerSelection,
-  type PowerSelection,
 } from "./model-picker-options";
 import { PowerSelector } from "./PowerSelector";
 
@@ -65,22 +63,7 @@ export function ChatModelPickerSheet({
     }
   }, [hasCompactPower, hasCustomSelection, visible]);
 
-  function selectPower(selection: PowerSelection, returnToCompact = false) {
-    onModelSelect(selection.model, selection.reasoningEffort);
-    if (returnToCompact) {
-      setViewMode("compact");
-      setAdvancedSection(undefined);
-    }
-  }
-
   function returnToCompactPower() {
-    if (!selectedPower) {
-      const fallback = defaultPowerSelection(powerSelections);
-      if (fallback) {
-        selectPower(fallback, true);
-        return;
-      }
-    }
     setViewMode("compact");
     setAdvancedSection(undefined);
   }
@@ -111,7 +94,7 @@ export function ChatModelPickerSheet({
             onFastChange={(enabled) =>
               onServiceTierChange(enabled ? fastServiceTier?.id : undefined)
             }
-            onSelect={(selection) => selectPower(selection)}
+            onSelect={(selection) => onModelSelect(selection.model, selection.reasoningEffort)}
             selected={selectedPower}
             selections={powerSelections}
           />
