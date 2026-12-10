@@ -19,7 +19,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
       icon: "./assets/images/icon.png",
       bundleIdentifier: "com.gronstudio.codexrelay",
       appleTeamId: "Q3QT4ZF343",
-      buildNumber: process.env.HU_IOS_BUILD_NUMBER?.trim() || "85",
+      buildNumber: process.env.HU_IOS_BUILD_NUMBER?.trim() || "86",
       deploymentTarget: "16.4",
       supportsTablet: true,
       infoPlist: {
