@@ -1,5 +1,11 @@
 # codex-relay
 
+## 1.6.8
+
+### Patch Changes
+
+- 6dd20df: Update `@openai/codex-sdk` to `0.175.0` and pin its Codex CLI `0.175.0` for app-server compatibility.
+
 ## 1.6.7
 
 ### Patch Changes
