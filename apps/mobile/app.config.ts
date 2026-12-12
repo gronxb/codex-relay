@@ -46,6 +46,7 @@ export default function appConfig(_context: ConfigContext): ExpoConfig {
       },
       predictiveBackGestureEnabled: false,
       package: "com.gronstudio.codexrelay",
+      googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
       permissions: ["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"],
     },
     web: {

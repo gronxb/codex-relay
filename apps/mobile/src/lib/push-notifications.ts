@@ -42,6 +42,26 @@ export function supportsPushNotifications() {
   return Platform.OS === "android" || Platform.OS === "ios";
 }
 
+interface PushServiceAdapter {
+  getPushToken(devicePushToken: Notifications.DevicePushToken): Promise<string>;
+}
+
+export function ExpoPushServiceAdapter({ projectId }: { projectId: string }): PushServiceAdapter {
+  return {
+    async getPushToken(devicePushToken) {
+      return (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+    },
+  };
+}
+
+export function createPushNotifications({ provider }: { provider: PushServiceAdapter }) {
+  return {
+    async getPushToken() {
+      return provider.getPushToken(await Notifications.getDevicePushTokenAsync());
+    },
+  };
+}
+
 export async function getExpoPushToken() {
   const platform = pushNotificationPlatform();
   if (platform === "android") {
@@ -64,7 +84,8 @@ export async function getExpoPushToken() {
   if (!projectId) {
     throw new Error("This app build is missing its Expo project identifier.");
   }
-  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  const push = createPushNotifications({ provider: ExpoPushServiceAdapter({ projectId }) });
+  return push.getPushToken();
 }
 
 export function hasCompletedInitialPushNotificationRegistration() {
