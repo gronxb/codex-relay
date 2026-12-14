@@ -7036,7 +7036,7 @@ function readRolloutThreadMessages(
   const handledApplyPatchCallIds = new Set<string>();
   const pendingApplyPatchChanges: RolloutPatchChange[] = [];
   let activeTurnId: string | undefined;
-    let lineNumber = 0;
+  let lineNumber = 0;
 
   const processLine = (line: string) => {
     lineNumber += 1;
@@ -7052,8 +7052,7 @@ function readRolloutThreadMessages(
         type?: unknown;
       };
 
-      activeTurnId =
-        firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
+      activeTurnId = firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
 
       rememberRolloutApplyPatchInput(record, applyPatchInputs);
 
@@ -7106,9 +7105,7 @@ function readRolloutThreadMessages(
         pendingApplyPatchChanges.splice(
           0,
           pendingApplyPatchChanges.length,
-          ...pendingApplyPatchChanges.filter(
-            (change) => change.callId !== patchApplyEndCallId,
-          ),
+          ...pendingApplyPatchChanges.filter((change) => change.callId !== patchApplyEndCallId),
         );
       }
     } catch {
@@ -7125,23 +7122,13 @@ function readRolloutThreadMessages(
   try {
     let bytesRead = 0;
 
-    while (
-      (bytesRead = readSync(
-        descriptor,
-        buffer,
-        0,
-        buffer.length,
-        null,
-      )) > 0
-    ) {
+    while ((bytesRead = readSync(descriptor, buffer, 0, buffer.length, null)) > 0) {
       pendingLine += decoder.write(buffer.subarray(0, bytesRead));
 
       let newlineIndex = pendingLine.indexOf("\n");
 
       while (newlineIndex !== -1) {
-        processLine(
-          pendingLine.slice(0, newlineIndex).replace(/\r$/, ""),
-        );
+        processLine(pendingLine.slice(0, newlineIndex).replace(/\r$/, ""));
 
         pendingLine = pendingLine.slice(newlineIndex + 1);
         newlineIndex = pendingLine.indexOf("\n");
