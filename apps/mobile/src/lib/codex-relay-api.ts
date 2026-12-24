@@ -102,6 +102,7 @@ import {
   createSecurePairingAttempt,
   decryptResponsePayload,
   encryptRequestPayload,
+  noteServerCompressionSupport,
 } from "./secure-transport";
 import { startPairingTrialIfNeeded } from "./pairing-trial";
 import {
@@ -1022,6 +1023,7 @@ export function streamThreadRun(
       accept: "text/event-stream",
       ...authorizationHeader(),
       "content-type": "application/json",
+      "x-codex-relay-accept-compression": "deflate",
     },
     body: requestBody,
     pollingInterval: 0,
@@ -1133,6 +1135,7 @@ function streamThreadRunWithDirectFetch(
 function streamRequestHeaders(options: { jsonContentType?: boolean } = {}) {
   const headers = new Headers({
     accept: "text/event-stream",
+    "x-codex-relay-accept-compression": "deflate",
   });
   if (options.jsonContentType !== false) {
     headers.set("content-type", "application/json");
@@ -1274,6 +1277,9 @@ async function request<T>(
     ...init,
     headers,
   });
+  noteServerCompressionSupport(
+    (response.headers.get("x-codex-relay-compression") ?? "").includes("deflate"),
+  );
   const payload = decryptResponsePayload(await response.json().catch(() => undefined));
 
   if (!response.ok) {
@@ -1290,6 +1296,7 @@ function requestHeaders(
 ) {
   const headers = new Headers({
     accept: "application/json",
+    "x-codex-relay-accept-compression": "deflate",
   });
   if (options.jsonContentType !== false) {
     headers.set("content-type", "application/json");

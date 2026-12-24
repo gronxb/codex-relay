@@ -319,6 +319,9 @@ importers:
       expo-web-browser:
         specifier: 58.0.4
         version: 58.0.4(expo@58.0.2)(react-native@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.0-rc.3(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       ghostty-web:
         specifier: 0.4.0
         version: 0.4.0
@@ -6417,6 +6420,9 @@ packages:
 
   fetchdts@0.2.0:
     resolution: {integrity: sha512-PJb4ZTGT2/wK78RmVrxZITStWabhZlKBsL52VOgq+c7clEkdHdEB+0rtzrXCbZJqeYJj+IwNWYqB5/G6vouA6A==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   figures@3.2.0:
     resolution: {integrity: sha512-yaduQFRKLXYOGgEn6AZau90j3ggSOyiqXU0F9JZfeXYhNa+Jk4X+s45A2zg5jns87GAFa34BBm2kXw4XpNcbdg==}
@@ -17736,6 +17742,8 @@ snapshots:
   fetch-retry@4.1.1: {}
 
   fetchdts@0.2.0: {}
+
+  fflate@0.8.4: {}
 
   figures@3.2.0:
     dependencies:

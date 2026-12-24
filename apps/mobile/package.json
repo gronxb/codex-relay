@@ -60,6 +60,7 @@
     "expo-store-review": "58.0.2",
     "expo-system-ui": "58.0.5",
     "expo-web-browser": "58.0.4",
+    "fflate": "^0.8.4",
     "ghostty-web": "0.4.0",
     "lucide-react-native": "^1.40.0",
     "react": "19.3.0",

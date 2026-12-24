@@ -4,8 +4,11 @@ import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { fromByteArray, toByteArray } from "base64-js";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 export const secureProtocolVersion = 1;
+export const compressionThresholdBytes = 1024;
+const maxInflatedBytes = 64 * 1024 * 1024;
 const handshakeTag = "codex-relay-e2ee-v1";
 
 export type ServerIdentity = {
@@ -86,13 +89,18 @@ export function createSecurePairing(input: {
   };
 }
 
-export function encryptForMobile(session: SecureSession, plaintext: string) {
+export function encryptForMobile(
+  session: SecureSession,
+  plaintext: string,
+  options: { compress?: boolean } = {},
+) {
   const envelope = encryptWithKey(
     session.serverToMobileKey,
     "server",
     session.keyEpoch,
     session.nextServerCounter,
     plaintext,
+    options.compress === true,
   );
   session.nextServerCounter += 1;
   return envelope;
@@ -111,6 +119,7 @@ export function decryptFromMobile(session: SecureSession, envelope: unknown) {
     "mobile",
     envelope.counter,
     envelope.ciphertext,
+    envelope.compression,
   );
   session.lastMobileCounter = envelope.counter;
   return plaintext;
@@ -179,12 +188,22 @@ function encryptWithKey(
   keyEpoch: number,
   counter: number,
   plaintext: string,
+  compress = false,
 ) {
-  const ciphertext = gcm(key, nonceFor(sender, counter)).encrypt(
-    new TextEncoder().encode(plaintext),
-  );
+  const plaintextBytes = new TextEncoder().encode(plaintext);
+  let payloadBytes: Uint8Array = plaintextBytes;
+  let compression: "deflate" | undefined;
+  if (compress && plaintextBytes.length >= compressionThresholdBytes) {
+    const deflated = deflateRawSync(plaintextBytes, { level: 3 });
+    if (deflated.length < plaintextBytes.length) {
+      payloadBytes = deflated;
+      compression = "deflate";
+    }
+  }
+  const ciphertext = gcm(key, nonceFor(sender, counter)).encrypt(payloadBytes);
   return {
     ciphertext: bytesToBase64(ciphertext),
+    ...(compression ? { compression } : {}),
     counter,
     keyEpoch,
     protocolVersion: secureProtocolVersion as 1,
@@ -197,8 +216,13 @@ function decryptWithKey(
   sender: "mobile" | "server",
   counter: number,
   ciphertext: string,
+  compression?: "deflate",
 ) {
-  const plaintext = gcm(key, nonceFor(sender, counter)).decrypt(base64ToBytes(ciphertext));
+  const decrypted = gcm(key, nonceFor(sender, counter)).decrypt(base64ToBytes(ciphertext));
+  const plaintext =
+    compression === "deflate"
+      ? inflateRawSync(decrypted, { maxOutputLength: maxInflatedBytes })
+      : decrypted;
   return new TextDecoder().decode(plaintext);
 }
 
@@ -211,6 +235,7 @@ function nonceFor(sender: "mobile" | "server", counter: number) {
 
 function isEncryptedEnvelope(value: unknown): value is {
   ciphertext: string;
+  compression?: "deflate";
   counter: number;
   keyEpoch: number;
   sender: "mobile" | "server";
@@ -223,6 +248,8 @@ function isEncryptedEnvelope(value: unknown): value is {
     "keyEpoch" in value &&
     "sender" in value &&
     typeof (value as { ciphertext?: unknown }).ciphertext === "string" &&
+    ((value as { compression?: unknown }).compression === undefined ||
+      (value as { compression?: unknown }).compression === "deflate") &&
     typeof (value as { counter?: unknown }).counter === "number" &&
     typeof (value as { keyEpoch?: unknown }).keyEpoch === "number" &&
     ((value as { sender?: unknown }).sender === "mobile" ||
