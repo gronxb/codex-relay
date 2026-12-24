@@ -558,6 +558,7 @@ export const PairResponseSchema = z.object({
 
 export const EncryptedPayloadSchema = z.object({
   ciphertext: z.string().min(1),
+  compression: z.enum(["deflate"]).optional(),
   counter: z.number().int().nonnegative(),
   keyEpoch: z.number().int().nonnegative(),
   protocolVersion: z.literal(1),

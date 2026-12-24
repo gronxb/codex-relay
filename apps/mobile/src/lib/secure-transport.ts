@@ -12,6 +12,7 @@ import {
   type PairResponse,
 } from "codex-relay/api-schema";
 import { fromByteArray, toByteArray } from "base64-js";
+import { deflateSync, Inflate } from "fflate";
 import { createMMKV } from "react-native-mmkv";
 
 const secureProtocolVersion = 1;
@@ -22,6 +23,9 @@ const mobileToServerKeyStorageKey = "mobile-to-server-key";
 const serverToMobileKeyStorageKey = "server-to-mobile-key";
 const nextMobileCounterStorageKey = "next-mobile-counter";
 const lastServerCounterStorageKey = "last-server-counter";
+const serverCompressionStorageKey = "server-supports-compression";
+const compressionThresholdBytes = 1024;
+const maxInflatedBytes = 64 * 1024 * 1024;
 
 export type SecurePairingAttempt = {
   approvalCode?: string;
@@ -111,6 +115,7 @@ export function encryptRequestPayload(payload: unknown) {
     session.keyEpoch,
     session.nextMobileCounter,
     JSON.stringify(payload),
+    storage.getBoolean(serverCompressionStorageKey) === true,
   );
   session.nextMobileCounter += 1;
   saveSecureSession(session);
@@ -136,10 +141,17 @@ export function decryptResponsePayload(payload: unknown) {
     "server",
     envelope.data.counter,
     envelope.data.ciphertext,
+    envelope.data.compression,
   );
   session.lastServerCounter = envelope.data.counter;
   saveSecureSession(session);
   return JSON.parse(decrypted);
+}
+
+export function noteServerCompressionSupport(supported: boolean) {
+  if (supported) {
+    storage.set(serverCompressionStorageKey, true);
+  }
 }
 
 export function clearSecureSession() {
@@ -205,10 +217,22 @@ function encryptWithKey(
   keyEpoch: number,
   counter: number,
   plaintext: string,
+  compress = false,
 ): EncryptedPayload {
-  const ciphertext = gcm(key, nonceFor(sender, counter)).encrypt(utf8ToBytes(plaintext));
+  const plaintextBytes = utf8ToBytes(plaintext);
+  let payloadBytes: Uint8Array = plaintextBytes;
+  let compression: "deflate" | undefined;
+  if (compress && plaintextBytes.length >= compressionThresholdBytes) {
+    const deflated = deflateSync(plaintextBytes, { level: 3 });
+    if (deflated.length < plaintextBytes.length) {
+      payloadBytes = deflated;
+      compression = "deflate";
+    }
+  }
+  const ciphertext = gcm(key, nonceFor(sender, counter)).encrypt(payloadBytes);
   return {
     ciphertext: bytesToBase64(ciphertext),
+    ...(compression ? { compression } : {}),
     counter,
     keyEpoch,
     protocolVersion: secureProtocolVersion,
@@ -221,9 +245,29 @@ function decryptWithKey(
   sender: "mobile" | "server",
   counter: number,
   ciphertext: string,
+  compression?: "deflate",
 ) {
-  const plaintext = gcm(key, nonceFor(sender, counter)).decrypt(base64ToBytes(ciphertext));
-  return bytesToUtf8(plaintext);
+  const decrypted = gcm(key, nonceFor(sender, counter)).decrypt(base64ToBytes(ciphertext));
+  if (compression !== "deflate") {
+    return bytesToUtf8(decrypted);
+  }
+  const chunks: Uint8Array[] = [];
+  let inflatedLength = 0;
+  const inflater = new Inflate((chunk) => {
+    inflatedLength += chunk.length;
+    if (inflatedLength > maxInflatedBytes) {
+      throw new Error("Inflated payload exceeded the size limit.");
+    }
+    chunks.push(chunk);
+  });
+  inflater.push(decrypted, true);
+  const inflated = new Uint8Array(inflatedLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    inflated.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytesToUtf8(inflated);
 }
 
 function nonceFor(sender: "mobile" | "server", counter: number) {

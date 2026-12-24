@@ -277,6 +277,7 @@ type ResolvedApproval = {
 const maxResolvedApprovals = 100;
 
 type SecureSessionHandle = {
+  clientSupportsCompression: boolean;
   persist: () => Promise<void>;
   session: SecureSession;
   tokenHash: string;
@@ -1321,6 +1322,7 @@ export function createApp(options: AppOptions = {}) {
       headers: {
         "cache-control": "no-cache, no-transform",
         connection: "keep-alive",
+        "x-codex-relay-compression": "deflate",
         "content-type": "text/event-stream",
         "x-accel-buffering": "no",
       },
@@ -3184,6 +3186,7 @@ export function createApp(options: AppOptions = {}) {
       headers: {
         "cache-control": "no-cache",
         connection: "keep-alive",
+        "x-codex-relay-compression": "deflate",
         "content-type": "text/event-stream; charset=utf-8",
       },
     });
@@ -5373,6 +5376,7 @@ async function parsePlainJson<T extends z.ZodType>(request: Request, schema: T) 
 
 async function secureJson(
   c: {
+    header?: (name: string, value: string) => void;
     json: (payload: unknown, status?: number) => Response;
     req: { header: (name: string) => string | undefined };
   },
@@ -5387,9 +5391,12 @@ async function secureJson(
   }
 
   const encrypted = EncryptedPayloadSchema.parse(
-    encryptForMobile(secureSession.session, JSON.stringify(payload)),
+    encryptForMobile(secureSession.session, JSON.stringify(payload), {
+      compress: secureSession.clientSupportsCompression,
+    }),
   );
   await secureSession.persist();
+  c.header?.("x-codex-relay-compression", "deflate");
   return c.json(encrypted, status);
 }
 
@@ -5405,16 +5412,30 @@ function getSecureSessionForRequest(
 
   const tokenHash = pairing.hashClientToken(token);
   const session = secureSessionsByTokenHash.get(tokenHash);
-  return session ? createSecureSessionHandle(pairing, tokenHash, session) : undefined;
+  if (!session) {
+    return undefined;
+  }
+  const acceptCompression = c.req.header("x-codex-relay-accept-compression") ?? "";
+  return createSecureSessionHandle(
+    pairing,
+    tokenHash,
+    session,
+    acceptCompression
+      .split(",")
+      .map((value) => value.trim())
+      .includes("deflate"),
+  );
 }
 
 function createSecureSessionHandle(
   pairing: PairingOptions,
   tokenHash: string,
   session: SecureSession,
+  clientSupportsCompression = false,
 ): SecureSessionHandle {
   let pendingPersist = Promise.resolve();
   return {
+    clientSupportsCompression,
     persist: () => {
       pendingPersist = pendingPersist
         .catch(() => undefined)
@@ -6167,7 +6188,11 @@ function sendSse(
     payload: parsed,
   });
   const data = secureSession
-    ? EncryptedPayloadSchema.parse(encryptForMobile(secureSession.session, JSON.stringify(parsed)))
+    ? EncryptedPayloadSchema.parse(
+        encryptForMobile(secureSession.session, JSON.stringify(parsed), {
+          compress: secureSession.clientSupportsCompression,
+        }),
+      )
     : parsed;
   if (secureSession) {
     void secureSession.persist().catch(() => undefined);
@@ -6199,7 +6224,11 @@ function sendTerminalOutputSse(
 ) {
   const parsed = WorkspaceTerminalOutputResponseSchema.parse(response);
   const data = secureSession
-    ? EncryptedPayloadSchema.parse(encryptForMobile(secureSession.session, JSON.stringify(parsed)))
+    ? EncryptedPayloadSchema.parse(
+        encryptForMobile(secureSession.session, JSON.stringify(parsed), {
+          compress: secureSession.clientSupportsCompression,
+        }),
+      )
     : parsed;
   if (secureSession) {
     void secureSession.persist().catch(() => undefined);
