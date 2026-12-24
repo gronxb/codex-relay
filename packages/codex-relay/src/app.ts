@@ -169,6 +169,12 @@ import {
   type RuntimePreferencesStore,
 } from "./preferences-store.js";
 import {
+  createRolloutIndexStore,
+  type IndexedRolloutMessage,
+  type RolloutFileState,
+  type RolloutIndexStore,
+} from "./rollout-index.js";
+import {
   createSecurePairing,
   decryptFromMobile,
   encryptForMobile,
@@ -205,6 +211,7 @@ type AppOptions = {
   pairing?: PairingOptions;
   preferences?: RuntimePreferencesStore;
   pushNotificationSender?: PushNotificationSender;
+  rolloutIndexPath?: string | null;
   tailscaleServeForPreviewUrl?: (input: {
     readonly url: string;
   }) => Promise<WorkspaceTailscaleServeResponse>;
@@ -335,6 +342,41 @@ export function createApp(options: AppOptions = {}) {
   const workspacePath = resolve(
     options.workspacePath ?? process.env.CODEX_RELAY_WORKSPACE_PATH ?? defaultWorkspacePath,
   );
+  const rolloutIndex = createRolloutIndex(options.rolloutIndexPath);
+  const rolloutIndexTails = new Map<string, Promise<void>>();
+  const loadRolloutHistory = (
+    threadId: string,
+    selectedRolloutPath?: string,
+  ): Promise<RolloutHistory> => {
+    const previous = rolloutIndexTails.get(threadId) ?? Promise.resolve();
+    const result = previous.then(
+      () =>
+        readIndexedRolloutThreadMessages(
+          rolloutIndex,
+          threadId,
+          workspacePath,
+          selectedRolloutPath,
+        ),
+      () =>
+        readIndexedRolloutThreadMessages(
+          rolloutIndex,
+          threadId,
+          workspacePath,
+          selectedRolloutPath,
+        ),
+    );
+    const tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    rolloutIndexTails.set(threadId, tail);
+    void tail.finally(() => {
+      if (rolloutIndexTails.get(threadId) === tail) {
+        rolloutIndexTails.delete(threadId);
+      }
+    });
+    return result;
+  };
   const threads = new Map<string, ThreadMetadata>();
   const messagesByThreadId = new Map<string, ChatMessage[]>();
   const liveThreads = new Map<string, ReturnType<CodexClient["startThread"]>>();
@@ -2118,11 +2160,7 @@ export function createApp(options: AppOptions = {}) {
           messagesByThreadId.set(threadId, messages);
           loadedMessages = true;
         } else {
-          const rolloutHistory = readRolloutThreadMessages(
-            threadId,
-            workspacePath,
-            thread.path ?? undefined,
-          );
+          const rolloutHistory = await loadRolloutHistory(threadId, thread.path ?? undefined);
           if (rolloutHistory.rolloutPath) {
             appServerRolloutPathsByThreadId.set(threadId, rolloutHistory.rolloutPath);
           }
@@ -2187,7 +2225,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     const cachedMessages = messagesByThreadId.get(threadId) ?? [];
-    const rolloutHistory = readRolloutThreadMessages(threadId, workspacePath);
+    const rolloutHistory = await loadRolloutHistory(threadId);
     const baseThread =
       threads.get(threadId) ??
       knownThread ??
@@ -7015,15 +7053,334 @@ function readSessionIndexThreadTitle(threadId: string) {
   return undefined;
 }
 
+type RolloutHistory = {
+  messageCountLowerBound: number;
+  messages: ChatMessage[];
+  rolloutPath: string | undefined;
+};
+
+type RolloutParserState = {
+  activeTurnId?: string;
+  applyPatchInputs: [string, string][];
+  handledApplyPatchCallIds: string[];
+  pendingApplyPatchChanges: RolloutPatchChange[];
+};
+
+type ParsedRolloutMessage = {
+  lineNumber: number;
+  message: ChatMessage;
+  ordinal: number;
+};
+
+function createRolloutIndex(path: string | null | undefined): RolloutIndexStore | null {
+  const configured = path === undefined ? process.env.CODEX_RELAY_ROLLOUT_INDEX_PATH : path;
+  if (configured === null || configured === "off") {
+    return null;
+  }
+  return createRolloutIndexStore(
+    configured ?? (process.env.VITEST ? ":memory:" : codexRelayDataPath("rollout-index.db")),
+  );
+}
+
+function resolveRolloutPath(threadId: string, selectedRolloutPath?: string) {
+  return selectedRolloutPath &&
+    selectedRolloutPath.endsWith(".jsonl") &&
+    existsSync(selectedRolloutPath)
+    ? selectedRolloutPath
+    : findRolloutFileForThread(threadId);
+}
+
+async function readIndexedRolloutThreadMessages(
+  index: RolloutIndexStore | null,
+  threadId: string,
+  workspacePath: string,
+  selectedRolloutPath?: string,
+): Promise<RolloutHistory> {
+  const rolloutPath = resolveRolloutPath(threadId, selectedRolloutPath);
+  if (!rolloutPath || isPaginatedRolloutFile(rolloutPath)) {
+    return { messageCountLowerBound: 0, messages: [], rolloutPath };
+  }
+  if (!index) {
+    return readRolloutThreadMessages(threadId, workspacePath, rolloutPath);
+  }
+
+  try {
+    return await indexRolloutThreadMessages(index, threadId, workspacePath, rolloutPath);
+  } catch (error) {
+    // The index is only a cache. Any failure falls back to scanning the file,
+    // which is what thread loads did before the index existed.
+    relayDebugLog("rollout.index_failed", {
+      error: error instanceof Error ? error.message : String(error),
+      threadId,
+    });
+    return readRolloutThreadMessages(threadId, workspacePath, rolloutPath);
+  }
+}
+
+async function indexRolloutThreadMessages(
+  index: RolloutIndexStore,
+  threadId: string,
+  workspacePath: string,
+  rolloutPath: string,
+): Promise<RolloutHistory> {
+  const key = { rolloutPath, threadId, workspacePath };
+  const fileStat = await stat(rolloutPath);
+  const fileSize = fileStat.size;
+  const stored = await index.getFileState(key);
+  const reusable =
+    stored && stored.indexedBytes <= fileSize && (await rolloutTailHashMatches(rolloutPath, stored))
+      ? stored
+      : undefined;
+
+  const parser = createRolloutLineParser(
+    threadId,
+    workspacePath,
+    reusable ? parseRolloutParserState(reusable.parserState) : undefined,
+  );
+  let lineNumber = reusable?.indexedLines ?? 0;
+  const parsed: ParsedRolloutMessage[] = [];
+  const range = await readRolloutRange(
+    rolloutPath,
+    reusable?.indexedBytes ?? 0,
+    fileSize,
+    (line) => {
+      lineNumber += 1;
+      parsed.push(...parser.processLine(line, lineNumber));
+    },
+  );
+
+  // Only complete lines are indexed. A trailing partial line is parsed for
+  // this response but left unindexed, so a writer that is mid-append does
+  // not poison the index; it gets indexed once the newline lands.
+  const indexedBytes = (reusable?.indexedBytes ?? 0) + range.completeBytes;
+  const indexedLines = lineNumber;
+  const state: RolloutFileState = {
+    fileSize,
+    indexedBytes,
+    indexedLines,
+    modifiedAtMs: fileStat.mtimeMs,
+    parserState: JSON.stringify(parser.snapshotState()),
+    tailHash: await rolloutTailHash(rolloutPath, indexedBytes),
+  };
+  const indexedMessages: IndexedRolloutMessage[] = parsed.map((entry) => ({
+    lineNumber: entry.lineNumber,
+    messageJson: JSON.stringify(entry.message),
+    ordinal: entry.ordinal,
+  }));
+  if (reusable) {
+    await index.appendIndex(key, state, indexedMessages);
+  } else {
+    await index.replaceIndex(key, state, indexedMessages);
+  }
+
+  const storedMessages = reusable
+    ? (await index.loadMessages(key)).map((entry) =>
+        ChatMessageSchema.parse(JSON.parse(entry.messageJson)),
+      )
+    : parsed.map((entry) => entry.message);
+
+  let messages = storedMessages;
+  if (range.trailingLine) {
+    const transientParser = createRolloutLineParser(
+      threadId,
+      workspacePath,
+      parseRolloutParserState(state.parserState),
+    );
+    const transient = transientParser.processLine(range.trailingLine, indexedLines + 1);
+    messages = [...storedMessages, ...transient.map((entry) => entry.message)];
+  }
+
+  return { messageCountLowerBound: messages.length, messages, rolloutPath };
+}
+
+function parseRolloutParserState(value: string): RolloutParserState {
+  const parsed = JSON.parse(value) as Partial<RolloutParserState>;
+  return {
+    activeTurnId: typeof parsed.activeTurnId === "string" ? parsed.activeTurnId : undefined,
+    applyPatchInputs: Array.isArray(parsed.applyPatchInputs) ? parsed.applyPatchInputs : [],
+    handledApplyPatchCallIds: Array.isArray(parsed.handledApplyPatchCallIds)
+      ? parsed.handledApplyPatchCallIds
+      : [],
+    pendingApplyPatchChanges: Array.isArray(parsed.pendingApplyPatchChanges)
+      ? parsed.pendingApplyPatchChanges
+      : [],
+  };
+}
+
+const rolloutTailHashBytes = 64 * 1024;
+
+async function rolloutTailHash(rolloutPath: string, indexedBytes: number) {
+  const start = Math.max(0, indexedBytes - rolloutTailHashBytes);
+  const hash = createHash("sha256");
+  if (indexedBytes > start) {
+    const handle = await open(rolloutPath, "r");
+    try {
+      const buffer = Buffer.alloc(indexedBytes - start);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      hash.update(buffer.subarray(0, bytesRead));
+    } finally {
+      await handle.close();
+    }
+  }
+  return hash.digest("hex");
+}
+
+async function rolloutTailHashMatches(rolloutPath: string, stored: RolloutFileState) {
+  return (await rolloutTailHash(rolloutPath, stored.indexedBytes)) === stored.tailHash;
+}
+
+/**
+ * Reads bytes [start, end) and hands each complete line to `onLine`.
+ * Returns how many bytes belonged to complete lines plus the trailing
+ * partial line, if any.
+ */
+async function readRolloutRange(
+  rolloutPath: string,
+  start: number,
+  end: number,
+  onLine: (line: string) => void,
+) {
+  let completeBytes = 0;
+  let pending: Buffer = Buffer.alloc(0);
+  if (end > start) {
+    const handle = await open(rolloutPath, "r");
+    try {
+      let position = start;
+      while (position < end) {
+        const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, end - position));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+        if (bytesRead === 0) {
+          break;
+        }
+        position += bytesRead;
+        pending = Buffer.concat([pending, buffer.subarray(0, bytesRead)]);
+        let newlineIndex = pending.indexOf(0x0a);
+        while (newlineIndex !== -1) {
+          const line = pending.subarray(0, newlineIndex).toString("utf8").replace(/\r$/, "");
+          completeBytes += newlineIndex + 1;
+          pending = pending.subarray(newlineIndex + 1);
+          onLine(line);
+          newlineIndex = pending.indexOf(0x0a);
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+  return {
+    completeBytes,
+    trailingLine: pending.length > 0 ? pending.toString("utf8").replace(/\r$/, "") : undefined,
+  };
+}
+
+function createRolloutLineParser(
+  threadId: string,
+  workspacePath: string,
+  initialState?: RolloutParserState,
+) {
+  const applyPatchInputs = new Map<string, string>(initialState?.applyPatchInputs ?? []);
+  const handledApplyPatchCallIds = new Set<string>(initialState?.handledApplyPatchCallIds ?? []);
+  const pendingApplyPatchChanges: RolloutPatchChange[] = [
+    ...(initialState?.pendingApplyPatchChanges ?? []),
+  ];
+  let activeTurnId = initialState?.activeTurnId;
+
+  return {
+    processLine(line: string, lineNumber: number): ParsedRolloutMessage[] {
+      const collected: ChatMessage[] = [];
+      if (!line.trim() || !isRolloutMessageLine(line)) {
+        return [];
+      }
+
+      try {
+        const record = JSON.parse(line) as {
+          payload?: Record<string, unknown>;
+          timestamp?: unknown;
+          type?: unknown;
+        };
+
+        activeTurnId = firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
+
+        rememberRolloutApplyPatchInput(record, applyPatchInputs);
+
+        collectRolloutApplyPatchOutput(
+          record,
+          workspacePath,
+          applyPatchInputs,
+          handledApplyPatchCallIds,
+          pendingApplyPatchChanges,
+        );
+
+        if (isRolloutTaskComplete(record) && pendingApplyPatchChanges.length > 0) {
+          collected.push(
+            rolloutApplyPatchSummaryMessage(
+              threadId,
+              record,
+              `rollout:${lineNumber}:apply_patch`,
+              pendingApplyPatchChanges,
+            ),
+          );
+
+          pendingApplyPatchChanges.length = 0;
+          activeTurnId = undefined;
+          return collected.map((message, ordinal) => ({ lineNumber, message, ordinal }));
+        }
+
+        const message = rolloutRecordMessage(
+          threadId,
+          record,
+          `rollout:${lineNumber}`,
+          workspacePath,
+          activeTurnId,
+        );
+
+        if (isRolloutTaskComplete(record)) {
+          activeTurnId = undefined;
+        }
+
+        if (!message) {
+          return [];
+        }
+
+        collected.push(message);
+
+        const patchApplyEndCallId = rolloutPatchApplyEndCallId(record);
+
+        if (patchApplyEndCallId) {
+          handledApplyPatchCallIds.add(patchApplyEndCallId);
+
+          pendingApplyPatchChanges.splice(
+            0,
+            pendingApplyPatchChanges.length,
+            ...pendingApplyPatchChanges.filter((change) => change.callId !== patchApplyEndCallId),
+          );
+        }
+      } catch {
+        // Ignore corrupt/incomplete JSONL lines; the active writer can append while we read.
+      }
+      return collected.map((message, ordinal) => ({ lineNumber, message, ordinal }));
+    },
+    snapshotState(): RolloutParserState {
+      return {
+        activeTurnId,
+        // Inputs for calls that already ended can never be read again, so
+        // they do not need to survive in the index.
+        applyPatchInputs: [...applyPatchInputs].filter(
+          ([callId]) => !handledApplyPatchCallIds.has(callId),
+        ),
+        handledApplyPatchCallIds: [...handledApplyPatchCallIds],
+        pendingApplyPatchChanges: [...pendingApplyPatchChanges],
+      };
+    },
+  };
+}
+
 function readRolloutThreadMessages(
   threadId: string,
   workspacePath = defaultWorkspacePath,
   selectedRolloutPath?: string,
-) {
-  const rolloutPath =
-    selectedRolloutPath && selectedRolloutPath.endsWith(".jsonl") && existsSync(selectedRolloutPath)
-      ? selectedRolloutPath
-      : findRolloutFileForThread(threadId);
+): RolloutHistory {
+  const rolloutPath = resolveRolloutPath(threadId, selectedRolloutPath);
   if (!rolloutPath) {
     return { messageCountLowerBound: 0, messages: [], rolloutPath };
   }
@@ -7031,86 +7388,12 @@ function readRolloutThreadMessages(
     return { messageCountLowerBound: 0, messages: [], rolloutPath };
   }
 
+  const parser = createRolloutLineParser(threadId, workspacePath);
   const collected: ChatMessage[] = [];
-  const applyPatchInputs = new Map<string, string>();
-  const handledApplyPatchCallIds = new Set<string>();
-  const pendingApplyPatchChanges: RolloutPatchChange[] = [];
-  let activeTurnId: string | undefined;
   let lineNumber = 0;
-
   const processLine = (line: string) => {
     lineNumber += 1;
-
-    if (!line.trim() || !isRolloutMessageLine(line)) {
-      return;
-    }
-
-    try {
-      const record = JSON.parse(line) as {
-        payload?: Record<string, unknown>;
-        timestamp?: unknown;
-        type?: unknown;
-      };
-
-      activeTurnId = firstString(record.payload, ["turn_id", "turnId"]) ?? activeTurnId;
-
-      rememberRolloutApplyPatchInput(record, applyPatchInputs);
-
-      collectRolloutApplyPatchOutput(
-        record,
-        workspacePath,
-        applyPatchInputs,
-        handledApplyPatchCallIds,
-        pendingApplyPatchChanges,
-      );
-
-      if (isRolloutTaskComplete(record) && pendingApplyPatchChanges.length > 0) {
-        collected.push(
-          rolloutApplyPatchSummaryMessage(
-            threadId,
-            record,
-            `rollout:${lineNumber}:apply_patch`,
-            pendingApplyPatchChanges,
-          ),
-        );
-
-        pendingApplyPatchChanges.length = 0;
-        activeTurnId = undefined;
-        return;
-      }
-
-      const message = rolloutRecordMessage(
-        threadId,
-        record,
-        `rollout:${lineNumber}`,
-        workspacePath,
-        activeTurnId,
-      );
-
-      if (isRolloutTaskComplete(record)) {
-        activeTurnId = undefined;
-      }
-
-      if (!message) {
-        return;
-      }
-
-      collected.push(message);
-
-      const patchApplyEndCallId = rolloutPatchApplyEndCallId(record);
-
-      if (patchApplyEndCallId) {
-        handledApplyPatchCallIds.add(patchApplyEndCallId);
-
-        pendingApplyPatchChanges.splice(
-          0,
-          pendingApplyPatchChanges.length,
-          ...pendingApplyPatchChanges.filter((change) => change.callId !== patchApplyEndCallId),
-        );
-      }
-    } catch {
-      // Ignore corrupt/incomplete JSONL lines; the active writer can append while we read.
-    }
+    collected.push(...parser.processLine(line, lineNumber).map((entry) => entry.message));
   };
 
   const descriptor = openSync(rolloutPath, "r");
