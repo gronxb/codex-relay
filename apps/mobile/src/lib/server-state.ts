@@ -83,31 +83,43 @@ export function isPersistableServerStateQueryKey(queryKey: readonly unknown[]) {
   return queryKey[0] === rootKey && persistableServerStateScopes.has(String(queryKey[2] ?? ""));
 }
 
+export const modelsStaleTimeMs = 5 * 60_000;
+export const rateLimitsStaleTimeMs = 60_000;
+export const threadsStaleTimeMs = 15_000;
+
 export function fetchStatusState(queryClient: QueryClient) {
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.status(),
     queryFn: getStatus,
+    // Status doubles as the connection check, so it must always be fresh.
+    staleTime: 0,
   });
 }
 
-export function fetchThreadsState(queryClient: QueryClient) {
+export function fetchThreadsState(queryClient: QueryClient, options: { staleTime?: number } = {}) {
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.threads(),
     queryFn: listThreads,
+    staleTime: options.staleTime ?? threadsStaleTimeMs,
   });
 }
 
-export function fetchModelsState(queryClient: QueryClient) {
+export function fetchModelsState(queryClient: QueryClient, options: { staleTime?: number } = {}) {
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.models(),
     queryFn: listModels,
+    staleTime: options.staleTime ?? modelsStaleTimeMs,
   });
 }
 
-export function fetchRateLimitsState(queryClient: QueryClient) {
+export function fetchRateLimitsState(
+  queryClient: QueryClient,
+  options: { staleTime?: number } = {},
+) {
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.rateLimits(),
     queryFn: getRateLimits,
+    staleTime: options.staleTime ?? rateLimitsStaleTimeMs,
   });
 }
 
@@ -130,6 +142,8 @@ export async function fetchThreadState(
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.thread(threadId),
     queryFn: () => fetchThreadQueryState(queryClient, threadId),
+    // Thread detail is polled while a run is active; never serve it stale.
+    staleTime: 0,
   });
 }
 
@@ -147,6 +161,7 @@ export function fetchQueuedInputsState(queryClient: QueryClient, threadId: strin
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.queuedInputs(threadId),
     queryFn: () => listQueuedThreadInputs(threadId),
+    staleTime: 0,
   });
 }
 
@@ -154,6 +169,7 @@ export function fetchContextWindowState(queryClient: QueryClient, threadId: stri
   return queryClient.fetchQuery({
     queryKey: serverStateKeys.contextWindow(threadId),
     queryFn: () => getThreadContextWindow(threadId),
+    staleTime: 0,
   });
 }
 

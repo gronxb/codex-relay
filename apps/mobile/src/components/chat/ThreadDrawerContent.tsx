@@ -755,7 +755,7 @@ function useThreadDrawerActions({
     setConnection("checking");
     hapticLightImpact();
     try {
-      const response = await fetchThreadsState(queryClient);
+      const response = await fetchThreadsState(queryClient, { staleTime: 0 });
       setThreadsState(queryClient, response.threads, response.source);
       const currentActiveThreadId = chatStore$.activeThreadId.peek();
       if (
