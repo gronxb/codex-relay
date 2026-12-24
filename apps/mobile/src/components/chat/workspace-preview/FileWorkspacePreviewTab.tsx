@@ -20,8 +20,11 @@ import { Colors, Fonts, Spacing } from "@/constants/theme";
 import { getWorkspaceFileContent, listWorkspaceFiles } from "@/lib/codex-relay-api";
 import { hapticSelection } from "@/lib/haptics";
 import { workspaceFileContentQueryKey } from "@/lib/workspace-file-queries";
+import { workspaceFilePreviewMode, workspaceImageDataUri } from "@/lib/workspace-file-preview";
 
 import { WorkspaceCodeWebView } from "./WorkspaceCodeWebView";
+import { WorkspaceHtmlPreview } from "./WorkspaceHtmlPreview";
+import { WorkspaceImagePreview } from "./WorkspaceImagePreview";
 
 type WorkspaceFile = ListWorkspaceFilesResponse["files"][number];
 type ParentDirectoryEntry = {
@@ -56,6 +59,7 @@ export const FileWorkspacePreviewTab = memo(function FileWorkspacePreviewTab({
   const [currentDirectory, setCurrentDirectory] = useState("");
   const [isExplorerExpanded, setExplorerExpanded] = useState(true);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [htmlViewMode, setHtmlViewMode] = useState<"preview" | "source">("preview");
   const [isPullRefreshing, setPullRefreshing] = useState(false);
   const fileListQueryKey = [
     "codex-relay-workspace-preview-files",
@@ -107,6 +111,12 @@ export const FileWorkspacePreviewTab = memo(function FileWorkspacePreviewTab({
   const fileContent = fileContentQuery.data;
   const editorLanguage = fileContent?.language || languageFromPath(fileContent?.path ?? "");
   const canEditFile = Boolean(fileContent && !fileContent.binary && !fileContent.truncated);
+  const previewMode = fileContent ? workspaceFilePreviewMode(fileContent) : null;
+  const imageDataUri = fileContent ? workspaceImageDataUri(fileContent) : null;
+
+  useEffect(() => {
+    setHtmlViewMode("preview");
+  }, [selectedPath]);
 
   useEffect(() => {
     if (
@@ -322,6 +332,20 @@ export const FileWorkspacePreviewTab = memo(function FileWorkspacePreviewTab({
             </ThemedText>
           </View>
           <View style={styles.editorActions}>
+            {previewMode === "html" ? (
+              <>
+                <HeaderActionButton
+                  label="Preview"
+                  selected={htmlViewMode === "preview"}
+                  onPress={() => setHtmlViewMode("preview")}
+                />
+                <HeaderActionButton
+                  label="Source"
+                  selected={htmlViewMode === "source"}
+                  onPress={() => setHtmlViewMode("source")}
+                />
+              </>
+            ) : null}
             <HeaderActionButton disabled={!canEditFile} label="Edit" onPress={openEditor} />
           </View>
         </View>
@@ -345,11 +369,22 @@ export const FileWorkspacePreviewTab = memo(function FileWorkspacePreviewTab({
                 {errorMessage(fileContentQuery.error)}
               </ThemedText>
             </View>
+          ) : fileContent && previewMode === "image" && imageDataUri ? (
+            <WorkspaceImagePreview
+              key={`${selectedPath ?? "none"}:image:${fileContent.size}`}
+              uri={imageDataUri}
+            />
           ) : fileContent?.binary ? (
             <View style={styles.emptyState}>
-              <ThemedText type="smallBold">Binary file</ThemedText>
+              <ThemedText type="smallBold">
+                {fileContent.previewKind === "image" ? "Image preview unavailable" : "Binary file"}
+              </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                This preview shows text files only.
+                {fileContent.previewKind === "image" && fileContent.truncated
+                  ? `This image is ${formatBytes(fileContent.size)}, over the 8 MB preview limit.`
+                  : fileContent.previewKind === "image"
+                    ? "This file could not be recognized as a supported image."
+                    : "This preview shows text, HTML, and image files only."}
               </ThemedText>
             </View>
           ) : fileContent ? (
@@ -357,16 +392,25 @@ export const FileWorkspacePreviewTab = memo(function FileWorkspacePreviewTab({
               {fileContent.truncated ? (
                 <View style={styles.notice}>
                   <ThemedText type="small" themeColor="textSecondary">
-                    Previewing the first {formatBytes(Math.min(fileContent.size, 256 * 1024))}.
+                    {previewMode === "html" && htmlViewMode === "preview"
+                      ? "This HTML file is over the 1 MB preview limit, so the rendered preview may be incomplete. Use Source to inspect it."
+                      : "Preview truncated. The full file is larger than the preview limit."}
                   </ThemedText>
                 </View>
               ) : null}
-              <WorkspaceCodeWebView
-                key={`${selectedPath ?? "none"}:viewer:${fileContent.size}`}
-                language={editorLanguage}
-                mode="viewer"
-                value={fileContent.content}
-              />
+              {previewMode === "html" && htmlViewMode === "preview" ? (
+                <WorkspaceHtmlPreview
+                  key={`${selectedPath ?? "none"}:html:${fileContent.size}`}
+                  html={fileContent.content}
+                />
+              ) : (
+                <WorkspaceCodeWebView
+                  key={`${selectedPath ?? "none"}:viewer:${fileContent.size}`}
+                  language={editorLanguage}
+                  mode="viewer"
+                  value={fileContent.content}
+                />
+              )}
             </>
           ) : (
             <View style={styles.emptyState}>
@@ -482,8 +526,12 @@ function useDebouncedValue(value: string, delayMs: number) {
   return debouncedValue;
 }
 
-function fileMeta(file: { language: string; size: number; truncated: boolean }) {
-  return [file.language || "text", formatBytes(file.size), file.truncated ? "truncated" : ""]
+function fileMeta(file: { language: string; mimeType: string; size: number; truncated: boolean }) {
+  return [
+    file.mimeType || file.language || "text",
+    formatBytes(file.size),
+    file.truncated ? "truncated" : "",
+  ]
     .filter(Boolean)
     .join(" / ");
 }

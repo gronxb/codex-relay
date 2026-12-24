@@ -3877,6 +3877,54 @@ describe("Codex Relay server routes", () => {
     expect(body.size).toBeGreaterThan(0);
   });
 
+  it("routes html and image workspace files to rendered previews", async () => {
+    const workspacePath = await mkdtemp(join(tmpdir(), "codex-relay-workspace-"));
+    await writeFile(join(workspacePath, "report.html"), "<h1>Report</h1>\n");
+    // Minimal PNG signature plus padding; only the signature is checked.
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(32),
+    ]);
+    await writeFile(join(workspacePath, "shot.png"), png);
+    await writeFile(join(workspacePath, "fake.png"), "not really a png");
+    const app = createApp({ codex: createMockCodex(), workspacePath });
+
+    const htmlResponse = await app.request(
+      `/v1/workspace/file?path=${encodeURIComponent("report.html")}`,
+    );
+    expect(htmlResponse.status).toBe(200);
+    await expect(htmlResponse.json()).resolves.toMatchObject({
+      binary: false,
+      content: "<h1>Report</h1>\n",
+      mimeType: "text/html",
+      previewKind: "html",
+      truncated: false,
+    });
+
+    const imageResponse = await app.request(
+      `/v1/workspace/file?path=${encodeURIComponent("shot.png")}`,
+    );
+    const imageBody = await imageResponse.json();
+    expect(imageResponse.status).toBe(200);
+    expect(imageBody).toMatchObject({
+      binary: true,
+      content: "",
+      mimeType: "image/png",
+      previewKind: "image",
+      size: png.length,
+      truncated: false,
+    });
+    expect(Buffer.from(imageBody.dataBase64, "base64")).toEqual(png);
+
+    const fakeResponse = await app.request(
+      `/v1/workspace/file?path=${encodeURIComponent("fake.png")}`,
+    );
+    const fakeBody = await fakeResponse.json();
+    expect(fakeResponse.status).toBe(200);
+    expect(fakeBody.previewKind).toBe("binary");
+    expect(fakeBody.dataBase64).toBeUndefined();
+  });
+
   it("updates workspace file content for mobile editing", async () => {
     const workspacePath = await mkdtemp(join(tmpdir(), "codex-relay-workspace-"));
     await mkdir(join(workspacePath, "docs"), { recursive: true });
