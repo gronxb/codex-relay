@@ -266,13 +266,18 @@ export const ListWorkspaceFilesResponseSchema = z.object({
   workspacePath: z.string().min(1),
 });
 
+export const WorkspaceFilePreviewKindSchema = z.enum(["binary", "html", "image", "text"]);
+
 export const WorkspaceFileContentResponseSchema = z.object({
   binary: z.boolean(),
   content: z.string(),
+  dataBase64: z.string().optional(),
   directory: z.string(),
   language: z.string(),
+  mimeType: z.string().min(1),
   name: z.string().min(1),
   path: z.string().min(1),
+  previewKind: WorkspaceFilePreviewKindSchema,
   size: z.number().int().nonnegative(),
   truncated: z.boolean(),
   workspacePath: z.string().min(1),
@@ -878,6 +883,7 @@ export type ListModelsResponse = z.infer<typeof ListModelsResponseSchema>;
 export type ListSkillsResponse = z.infer<typeof ListSkillsResponseSchema>;
 export type ListWorkspaceFilesResponse = z.infer<typeof ListWorkspaceFilesResponseSchema>;
 export type WorkspaceFileContentResponse = z.infer<typeof WorkspaceFileContentResponseSchema>;
+export type WorkspaceFilePreviewKind = z.infer<typeof WorkspaceFilePreviewKindSchema>;
 
 export function normalizePromptContext(input?: {
   attachments?: PromptAttachment[] | null;
@@ -1726,8 +1732,10 @@ export function createOpenApiDocument() {
             "content",
             "directory",
             "language",
+            "mimeType",
             "name",
             "path",
+            "previewKind",
             "size",
             "truncated",
             "workspacePath",
@@ -1735,10 +1743,13 @@ export function createOpenApiDocument() {
           properties: {
             binary: { type: "boolean" },
             content: { type: "string" },
+            dataBase64: { type: "string" },
             directory: { type: "string" },
             language: { type: "string" },
+            mimeType: { type: "string" },
             name: { type: "string" },
             path: { type: "string" },
+            previewKind: { type: "string", enum: ["binary", "html", "image", "text"] },
             size: { type: "integer", minimum: 0 },
             truncated: { type: "boolean" },
             workspacePath: { type: "string" },

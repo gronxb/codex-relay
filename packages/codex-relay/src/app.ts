@@ -187,6 +187,8 @@ const defaultCodexModel = "gpt-6-astra";
 const execFileAsync = promisify(execFile);
 const IMAGE_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
 const WORKSPACE_FILE_PREVIEW_MAX_BYTES = 256 * 1024;
+const WORKSPACE_HTML_PREVIEW_MAX_BYTES = 1024 * 1024;
+const WORKSPACE_IMAGE_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
 const LOCAL_MARKDOWN_IMAGE_PATTERN = /!\[([^\]]*)\]\(([^)]*)\)/g;
 const LOCAL_IMAGE_REFERENCE_PATTERN = /\.(gif|heic|heif|jpe?g|png|webp)$/i;
 const imageAttachmentDirectory = codexRelayDataPath("attachments/images");
@@ -9520,7 +9522,14 @@ async function readWorkspaceFileContent(workspacePath: string, requestedPath: st
     };
   }
 
-  const bytesToRead = Math.min(fileStat.size, WORKSPACE_FILE_PREVIEW_MAX_BYTES);
+  const previewType = workspaceFilePreviewType(relativePath.path);
+  const maxBytes =
+    previewType.kind === "image"
+      ? WORKSPACE_IMAGE_PREVIEW_MAX_BYTES
+      : previewType.kind === "html"
+        ? WORKSPACE_HTML_PREVIEW_MAX_BYTES
+        : WORKSPACE_FILE_PREVIEW_MAX_BYTES;
+  const bytesToRead = Math.min(fileStat.size, maxBytes);
   const buffer = Buffer.alloc(bytesToRead);
   if (bytesToRead > 0) {
     const handle = await open(absolutePath, "r");
@@ -9531,21 +9540,101 @@ async function readWorkspaceFileContent(workspacePath: string, requestedPath: st
     }
   }
 
+  const truncated = fileStat.size > maxBytes;
+  const base = {
+    directory: dirname(relativePath.path) === "." ? "" : dirname(relativePath.path),
+    language: languageFromWorkspaceFile(relativePath.path),
+    mimeType: previewType.mimeType,
+    name: basename(relativePath.path),
+    path: relativePath.path,
+    size: fileStat.size,
+    truncated,
+  };
+
+  if (previewType.kind === "image") {
+    // Only hand image bytes to the client when the file signature matches the
+    // extension, so a renamed binary does not get rendered as an image.
+    const recognized = !truncated && imageSignatureMatches(buffer, previewType.mimeType);
+    return {
+      content: {
+        ...base,
+        binary: true,
+        content: "",
+        ...(recognized ? { dataBase64: buffer.toString("base64") } : {}),
+        previewKind: recognized || truncated ? ("image" as const) : ("binary" as const),
+      },
+      success: true as const,
+    };
+  }
+
   const binary = buffer.includes(0);
-  const content = binary ? "" : buffer.toString("utf8");
   return {
     content: {
+      ...base,
       binary,
-      content,
-      directory: dirname(relativePath.path) === "." ? "" : dirname(relativePath.path),
-      language: languageFromWorkspaceFile(relativePath.path),
-      name: basename(relativePath.path),
-      path: relativePath.path,
-      size: fileStat.size,
-      truncated: fileStat.size > WORKSPACE_FILE_PREVIEW_MAX_BYTES,
+      content: binary ? "" : buffer.toString("utf8"),
+      previewKind: binary ? ("binary" as const) : previewType.kind,
     },
     success: true as const,
   };
+}
+
+// Small MIME/type routing table for workspace previews. Add new rendered
+// formats here (and a matching client renderer) instead of special-casing
+// extensions in the Files UI.
+function workspaceFilePreviewType(path: string): {
+  kind: "html" | "image" | "text";
+  mimeType: string;
+} {
+  const extension = extname(path).toLowerCase();
+  switch (extension) {
+    case ".html":
+    case ".htm":
+      return { kind: "html", mimeType: "text/html" };
+    case ".png":
+      return { kind: "image", mimeType: "image/png" };
+    case ".jpg":
+    case ".jpeg":
+      return { kind: "image", mimeType: "image/jpeg" };
+    case ".gif":
+      return { kind: "image", mimeType: "image/gif" };
+    case ".webp":
+      return { kind: "image", mimeType: "image/webp" };
+    case ".md":
+    case ".markdown":
+      return { kind: "text", mimeType: "text/markdown" };
+    case ".json":
+      return { kind: "text", mimeType: "application/json" };
+    case ".svg":
+      return { kind: "text", mimeType: "image/svg+xml" };
+    default:
+      return { kind: "text", mimeType: "text/plain" };
+  }
+}
+
+function imageSignatureMatches(buffer: Buffer, mimeType: string) {
+  switch (mimeType) {
+    case "image/png":
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47
+      );
+    case "image/jpeg":
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case "image/gif":
+      return buffer.length >= 6 && buffer.toString("ascii", 0, 6).startsWith("GIF8");
+    case "image/webp":
+      return (
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 0, 4) === "RIFF" &&
+        buffer.toString("ascii", 8, 12) === "WEBP"
+      );
+    default:
+      return false;
+  }
 }
 
 async function updateWorkspaceFileContent(
