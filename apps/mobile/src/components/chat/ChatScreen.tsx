@@ -89,6 +89,7 @@ import {
   createThreadServerState,
   fetchContextWindowState,
   fetchModelsState,
+  fetchOlderThreadHistoryState,
   fetchQueuedInputsState,
   fetchRateLimitsState,
   fetchStatusState,
@@ -526,6 +527,24 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     [activeThreadId],
   );
   const messages = activeThreadDetailQuery.data?.messages ?? [];
+  const hasOlderMessages = activeThreadDetailQuery.data?.hasMoreMessages === true;
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const loadingOlderThreadIdRef = useRef<string | undefined>(undefined);
+  const loadOlderMessages = useCallback(() => {
+    if (!activeThreadId || loadingOlderThreadIdRef.current === activeThreadId) {
+      return;
+    }
+    loadingOlderThreadIdRef.current = activeThreadId;
+    setIsLoadingOlderMessages(true);
+    void fetchOlderThreadHistoryState(queryClient, activeThreadId)
+      .catch(() => undefined)
+      .finally(() => {
+        if (loadingOlderThreadIdRef.current === activeThreadId) {
+          loadingOlderThreadIdRef.current = undefined;
+          setIsLoadingOlderMessages(false);
+        }
+      });
+  }, [activeThreadId, queryClient]);
   const isLoadingSelectedThreadMessages = activeThreadId
     ? threadMessagesLoadingByThreadId[activeThreadId] === true
     : false;
@@ -2272,8 +2291,11 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       goal={activeThread?.goal ?? null}
       inputNativeID={CHAT_INPUT_NATIVE_ID}
       isAttachingImage={isAttachingImages}
+      hasOlderMessages={hasOlderMessages}
       isLoadingMessages={isLoadingMessages}
+      isLoadingOlderMessages={isLoadingOlderMessages}
       isRunning={isRunning}
+      onLoadOlderMessages={loadOlderMessages}
       leadingAction={{
         icon: usesExpandedSidebar ? (isSidebarVisible ? "sidebarHide" : "sidebarShow") : "menu",
         label: usesExpandedSidebar

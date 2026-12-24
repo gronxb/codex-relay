@@ -69,6 +69,44 @@ describe("rollout index store", () => {
     ]);
   });
 
+  it("loads message pages newest-first by cursor and reports totals", async () => {
+    const store = createRolloutIndexStore(":memory:");
+    await store.replaceIndex(
+      key,
+      fileState({ indexedLines: 5 }),
+      [1, 2, 3, 4, 5].map((lineNumber) => ({
+        lineNumber,
+        messageJson: `{"id":"m${lineNumber}"}`,
+        ordinal: 0,
+      })),
+    );
+
+    const latest = await store.loadMessagePage(key, { limit: 2 });
+    expect(latest.messages.map((entry) => entry.lineNumber)).toEqual([4, 5]);
+    expect(latest.hasMoreBefore).toBe(true);
+    expect(latest.totalCount).toBe(5);
+
+    const older = await store.loadMessagePage(key, { beforeLineNumber: 4, limit: 2 });
+    expect(older.messages.map((entry) => entry.lineNumber)).toEqual([2, 3]);
+    expect(older.hasMoreBefore).toBe(true);
+
+    const oldest = await store.loadMessagePage(key, { beforeLineNumber: 2, limit: 2 });
+    expect(oldest.messages.map((entry) => entry.lineNumber)).toEqual([1]);
+    expect(oldest.hasMoreBefore).toBe(false);
+
+    const empty = await store.loadMessagePage(key, { beforeLineNumber: 1, limit: 2 });
+    expect(empty.messages).toEqual([]);
+    expect(empty.hasMoreBefore).toBe(false);
+  });
+
+  it("remembers the rollout path for a thread", async () => {
+    const store = createRolloutIndexStore(":memory:");
+    expect(await store.findRolloutPath(key.threadId, key.workspacePath)).toBeUndefined();
+    await store.replaceIndex(key, fileState(), []);
+    expect(await store.findRolloutPath(key.threadId, key.workspacePath)).toBe(key.rolloutPath);
+    expect(await store.findRolloutPath(key.threadId, "/tmp/other")).toBeUndefined();
+  });
+
   it("keeps indexes for different workspaces apart and persists to disk", async () => {
     const directory = await mkdtemp(join(tmpdir(), "codex-relay-rollout-index-"));
     const path = join(directory, "rollout-index.db");

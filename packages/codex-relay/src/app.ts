@@ -35,6 +35,7 @@ import {
   SubmitThreadInputResponseSchema,
   ThreadContextWindowResponseSchema,
   ThreadDetailResponseSchema,
+  ThreadHistoryResponseSchema,
   ThreadGoalResponseSchema,
   ThreadGoalSchema,
   ThreadGoalStatusSchema,
@@ -347,6 +348,7 @@ export function createApp(options: AppOptions = {}) {
   const loadRolloutHistory = (
     threadId: string,
     selectedRolloutPath?: string,
+    page?: HistoryPageRequest,
   ): Promise<RolloutHistory> => {
     const previous = rolloutIndexTails.get(threadId) ?? Promise.resolve();
     const result = previous.then(
@@ -356,6 +358,7 @@ export function createApp(options: AppOptions = {}) {
           threadId,
           workspacePath,
           selectedRolloutPath,
+          page,
         ),
       () =>
         readIndexedRolloutThreadMessages(
@@ -363,6 +366,7 @@ export function createApp(options: AppOptions = {}) {
           threadId,
           workspacePath,
           selectedRolloutPath,
+          page,
         ),
     );
     const tail = result.then(
@@ -2101,6 +2105,24 @@ export function createApp(options: AppOptions = {}) {
   app.get("/v1/threads/:threadId", async (c) => {
     const threadId = c.req.param("threadId");
     const forceRefresh = c.req.query("refresh") === "true";
+    const pageLimit = parseHistoryPageLimit(c.req.query("limit"));
+    const historyPage = pageLimit ? { limit: pageLimit } : undefined;
+    // Paging fields for the response, set by whichever branch serves it.
+    // A paged response never overwrites the full-history cache: the cache
+    // keeps whatever full history (or live messages) it already had.
+    let pageInfo: { hasMoreMessages?: boolean; olderMessagesCursor?: string | null } = {};
+    const applyPage = (messages: ChatMessage[], sourceHasMoreBefore = false) => {
+      if (!historyPage) {
+        return messages;
+      }
+      const sliced = sliceHistoryPage(messages, historyPage);
+      const hasMoreMessages = sourceHasMoreBefore || sliced.hasMoreBefore;
+      pageInfo = {
+        hasMoreMessages,
+        olderMessagesCursor: hasMoreMessages ? (sliced.messages[0]?.id ?? null) : null,
+      };
+      return sliced.messages;
+    };
     const detailStartedAt = Date.now();
     relayDebugLog("thread.detail.requested", {
       threadId,
@@ -2158,9 +2180,14 @@ export function createApp(options: AppOptions = {}) {
             ? mergeAppServerMessagesWithLocalStatus(appMessages, cachedMessages)
             : mergeThreadMessagePages(appMessages, cachedMessages);
           messagesByThreadId.set(threadId, messages);
+          messages = applyPage(messages);
           loadedMessages = true;
         } else {
-          const rolloutHistory = await loadRolloutHistory(threadId, thread.path ?? undefined);
+          const rolloutHistory = await loadRolloutHistory(
+            threadId,
+            thread.path ?? undefined,
+            historyPage,
+          );
           if (rolloutHistory.rolloutPath) {
             appServerRolloutPathsByThreadId.set(threadId, rolloutHistory.rolloutPath);
           }
@@ -2173,14 +2200,21 @@ export function createApp(options: AppOptions = {}) {
               rolloutHistory.messageCountLowerBound,
             );
             responseThread = preserveKnownRunningThreadState(responseThread, wasKnownRunning);
-            messagesByThreadId.set(threadId, messages);
-            loadedMessages = true;
-          } else if (cachedMessages.length > 0) {
-            messages = dedupeThreadMessages(cachedMessages);
-            if (messages.length !== cachedMessages.length) {
+            if (historyPage) {
+              messages = applyPage(messages, rolloutHistory.hasMoreBefore);
+            } else {
               messagesByThreadId.set(threadId, messages);
             }
             loadedMessages = true;
+          } else if (cachedMessages.length > 0) {
+            messages = dedupeThreadMessages(cachedMessages);
+            if (!historyPage && messages.length !== cachedMessages.length) {
+              messagesByThreadId.set(threadId, messages);
+            }
+            messages = applyPage(messages);
+            loadedMessages = true;
+          } else if (historyPage) {
+            pageInfo = { hasMoreMessages: false, olderMessagesCursor: null };
           }
         }
 
@@ -2197,6 +2231,7 @@ export function createApp(options: AppOptions = {}) {
             ? mergeAppServerMessagesWithLocalStatus(appMessages, cachedMessages)
             : mergeThreadMessagePages(appMessages, cachedMessages);
           messagesByThreadId.set(threadId, messages);
+          messages = applyPage(messages);
           loadedMessages = true;
         } else if (!loadedMessages) {
           scheduleAppServerHistoryLoad(threadId, cachedMessages);
@@ -2206,6 +2241,7 @@ export function createApp(options: AppOptions = {}) {
           thread: responseThread,
           messages,
           pendingInputRequests: pendingInputRequestsForThread(pendingApprovals, threadId),
+          ...pageInfo,
         });
         relayDebugLog("thread.detail.responded", {
           durationMs: Date.now() - detailStartedAt,
@@ -2225,7 +2261,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     const cachedMessages = messagesByThreadId.get(threadId) ?? [];
-    const rolloutHistory = await loadRolloutHistory(threadId);
+    const rolloutHistory = await loadRolloutHistory(threadId, undefined, historyPage);
     const baseThread =
       threads.get(threadId) ??
       knownThread ??
@@ -2236,21 +2272,25 @@ export function createApp(options: AppOptions = {}) {
           ])
         : undefined);
     if (baseThread && (cachedMessages.length > 0 || rolloutHistory.messages.length > 0)) {
-      const messages =
+      const mergedMessages =
         rolloutHistory.messages.length > 0
           ? mergeThreadMessagePages(rolloutHistory.messages, cachedMessages)
           : dedupeThreadMessages(cachedMessages);
       const responseThread = rememberRolloutThreadMessages(
         threads,
         baseThread,
-        messages,
+        mergedMessages,
         rolloutHistory.messageCountLowerBound,
       );
-      messagesByThreadId.set(threadId, messages);
+      if (!historyPage) {
+        messagesByThreadId.set(threadId, mergedMessages);
+      }
+      const messages = applyPage(mergedMessages, rolloutHistory.hasMoreBefore);
       const response = threadDetailResponse({
         thread: responseThread,
         messages,
         pendingInputRequests: pendingInputRequestsForThread(pendingApprovals, threadId),
+        ...pageInfo,
       });
       relayDebugLog("thread.detail.responded", {
         durationMs: Date.now() - detailStartedAt,
@@ -2280,8 +2320,81 @@ export function createApp(options: AppOptions = {}) {
       secureSessionsByTokenHash,
       threadDetailResponse({
         thread,
-        messages: messagesByThreadId.get(threadId) ?? [],
+        messages: applyPage(messagesByThreadId.get(threadId) ?? []),
         pendingInputRequests: pendingInputRequestsForThread(pendingApprovals, threadId),
+        ...pageInfo,
+      }),
+    );
+  });
+
+  app.get("/v1/threads/:threadId/history", async (c) => {
+    const threadId = c.req.param("threadId");
+    const limit = parseHistoryPageLimit(c.req.query("limit"), 100) ?? 100;
+    const beforeCursor = c.req.query("before") || undefined;
+    const knownThread = threads.get(threadId);
+    if (knownThread && isSubagentThread(knownThread)) {
+      return secureJson(
+        c,
+        options.pairing,
+        secureSessionsByTokenHash,
+        apiError("not_found", `Thread ${threadId} is not known to this server.`),
+        404,
+      );
+    }
+    const rolloutHistory = await loadRolloutHistory(
+      threadId,
+      appServerRolloutPathsByThreadId.get(threadId),
+      { beforeCursor, limit },
+    );
+    if (rolloutHistory.rolloutPath) {
+      appServerRolloutPathsByThreadId.set(threadId, rolloutHistory.rolloutPath);
+    }
+    if (rolloutHistory.messages.length > 0 || rolloutHistory.messageCountLowerBound > 0) {
+      return secureJson(
+        c,
+        options.pairing,
+        secureSessionsByTokenHash,
+        ThreadHistoryResponseSchema.parse({
+          messages: rolloutHistory.messages,
+          hasMoreMessages: rolloutHistory.hasMoreBefore ?? false,
+          olderMessagesCursor: rolloutHistory.olderCursor ?? null,
+        }),
+      );
+    }
+    const cachedMessages = messagesByThreadId.get(threadId) ?? [];
+    if (cachedMessages.length > 0) {
+      const sliced = sliceHistoryPage(dedupeThreadMessages(cachedMessages), {
+        beforeCursor,
+        limit,
+      });
+      return secureJson(
+        c,
+        options.pairing,
+        secureSessionsByTokenHash,
+        ThreadHistoryResponseSchema.parse({
+          messages: sliced.messages,
+          hasMoreMessages: sliced.hasMoreBefore,
+          olderMessagesCursor: sliced.hasMoreBefore ? (sliced.messages[0]?.id ?? null) : null,
+        }),
+      );
+    }
+    if (!knownThread && !rolloutHistory.rolloutPath) {
+      return secureJson(
+        c,
+        options.pairing,
+        secureSessionsByTokenHash,
+        apiError("not_found", `Thread ${threadId} is not known to this server.`),
+        404,
+      );
+    }
+    return secureJson(
+      c,
+      options.pairing,
+      secureSessionsByTokenHash,
+      ThreadHistoryResponseSchema.parse({
+        messages: [],
+        hasMoreMessages: false,
+        olderMessagesCursor: null,
       }),
     );
   });
@@ -6835,6 +6948,12 @@ function mergeAppServerMessagesWithLocalStatus(
 }
 
 function mergeThreadMessagePages(incomingMessages: ChatMessage[], cachedMessages: ChatMessage[]) {
+  // Indexed rollout history arrives in line order with unique ids. When
+  // there is no live cache to merge in, the Map rebuild and full sort are
+  // pure overhead on long threads; the linear dedupe pass still runs.
+  if (cachedMessages.length === 0) {
+    return dedupeThreadMessages(incomingMessages, { presorted: true });
+  }
   const byId = new Map<string, ChatMessage>();
   for (const message of cachedMessages) {
     byId.set(message.id, message);
@@ -6845,13 +6964,16 @@ function mergeThreadMessagePages(incomingMessages: ChatMessage[], cachedMessages
   return dedupeThreadMessages(Array.from(byId.values()));
 }
 
-function dedupeThreadMessages(messages: ChatMessage[]) {
+function dedupeThreadMessages(messages: ChatMessage[], options: { presorted?: boolean } = {}) {
   const byCrossSourceKey = new Map<string, number>();
   const byImageKey = new Map<string, number>();
   const deduped: ChatMessage[] = [];
-  const sortedMessages = [...messages].sort((left, right) =>
-    left.createdAt.localeCompare(right.createdAt),
-  );
+  // Line order is normally also createdAt order. Verify monotonicity in
+  // one pass and only pay for the sort when it does not hold.
+  const sortedMessages =
+    options.presorted && isCreatedAtOrdered(messages)
+      ? messages
+      : [...messages].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
 
   for (const message of sortedMessages) {
     const crossSourceKey = crossSourceMessageKey(message);
@@ -6898,6 +7020,15 @@ function dedupeThreadMessages(messages: ChatMessage[]) {
   }
 
   return deduped;
+}
+
+function isCreatedAtOrdered(messages: ChatMessage[]) {
+  for (let index = 1; index < messages.length; index += 1) {
+    if (messages[index - 1]!.createdAt > messages[index]!.createdAt) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function crossSourceMessageKey(message: ChatMessage) {
@@ -7053,9 +7184,17 @@ function readSessionIndexThreadTitle(threadId: string) {
   return undefined;
 }
 
+type HistoryPageRequest = {
+  beforeCursor?: string;
+  limit: number;
+};
+
 type RolloutHistory = {
+  hasMoreBefore?: boolean;
   messageCountLowerBound: number;
   messages: ChatMessage[];
+  olderCursor?: string | null;
+  paged?: boolean;
   rolloutPath: string | undefined;
 };
 
@@ -7082,12 +7221,34 @@ function createRolloutIndex(path: string | null | undefined): RolloutIndexStore 
   );
 }
 
-function resolveRolloutPath(threadId: string, selectedRolloutPath?: string) {
-  return selectedRolloutPath &&
+async function resolveRolloutPath(
+  index: RolloutIndexStore | null,
+  threadId: string,
+  workspacePath: string,
+  selectedRolloutPath?: string,
+) {
+  if (
+    selectedRolloutPath &&
     selectedRolloutPath.endsWith(".jsonl") &&
     existsSync(selectedRolloutPath)
-    ? selectedRolloutPath
-    : findRolloutFileForThread(threadId);
+  ) {
+    return selectedRolloutPath;
+  }
+  // The index remembers thread -> rollout path from previous loads, which
+  // avoids recursively scanning ~/.codex/sessions on every request. A
+  // miss (or a stale path) falls back to the directory scan, and indexing
+  // the result records the path for next time.
+  if (index) {
+    try {
+      const indexedPath = await index.findRolloutPath(threadId, workspacePath);
+      if (indexedPath && existsSync(indexedPath)) {
+        return indexedPath;
+      }
+    } catch {
+      // Fall through to the scan.
+    }
+  }
+  return findRolloutFileForThread(threadId);
 }
 
 async function readIndexedRolloutThreadMessages(
@@ -7095,17 +7256,28 @@ async function readIndexedRolloutThreadMessages(
   threadId: string,
   workspacePath: string,
   selectedRolloutPath?: string,
+  page?: HistoryPageRequest,
 ): Promise<RolloutHistory> {
-  const rolloutPath = resolveRolloutPath(threadId, selectedRolloutPath);
+  const rolloutPath = await resolveRolloutPath(index, threadId, workspacePath, selectedRolloutPath);
   if (!rolloutPath || isPaginatedRolloutFile(rolloutPath)) {
-    return { messageCountLowerBound: 0, messages: [], rolloutPath };
+    return {
+      hasMoreBefore: page ? false : undefined,
+      messageCountLowerBound: 0,
+      messages: [],
+      olderCursor: page ? null : undefined,
+      paged: Boolean(page),
+      rolloutPath,
+    };
   }
   if (!index) {
-    return readRolloutThreadMessages(threadId, workspacePath, rolloutPath);
+    return pageRolloutHistory(
+      readRolloutThreadMessages(threadId, workspacePath, rolloutPath),
+      page,
+    );
   }
 
   try {
-    return await indexRolloutThreadMessages(index, threadId, workspacePath, rolloutPath);
+    return await indexRolloutThreadMessages(index, threadId, workspacePath, rolloutPath, page);
   } catch (error) {
     // The index is only a cache. Any failure falls back to scanning the file,
     // which is what thread loads did before the index existed.
@@ -7113,8 +7285,44 @@ async function readIndexedRolloutThreadMessages(
       error: error instanceof Error ? error.message : String(error),
       threadId,
     });
-    return readRolloutThreadMessages(threadId, workspacePath, rolloutPath);
+    return pageRolloutHistory(
+      readRolloutThreadMessages(threadId, workspacePath, rolloutPath),
+      page,
+    );
   }
+}
+
+/**
+ * Slices one page out of a fully loaded history. Used when the index is
+ * unavailable; the response is still paged even though the server had to
+ * scan. The cursor is the id of the oldest message of the previous page.
+ */
+function pageRolloutHistory(history: RolloutHistory, page?: HistoryPageRequest): RolloutHistory {
+  if (!page) {
+    return history;
+  }
+  const sliced = sliceHistoryPage(history.messages, page);
+  return {
+    ...history,
+    hasMoreBefore: sliced.hasMoreBefore,
+    messages: sliced.messages,
+    olderCursor: sliced.hasMoreBefore ? (sliced.messages[0]?.id ?? null) : null,
+    paged: true,
+  };
+}
+
+function sliceHistoryPage(messages: ChatMessage[], page: HistoryPageRequest) {
+  const cursorIndex = page.beforeCursor
+    ? messages.findIndex((message) => message.id === page.beforeCursor)
+    : -1;
+  const end = cursorIndex >= 0 ? cursorIndex : messages.length;
+  const start = Math.max(0, end - page.limit);
+  return { hasMoreBefore: start > 0, messages: messages.slice(start, end) };
+}
+
+function parseRolloutCursor(cursor: string | undefined) {
+  const match = cursor ? /^rollout:(\d+)(?::apply_patch)?$/.exec(cursor) : null;
+  return match ? { beforeLineNumber: Number(match[1]), beforeOrdinal: 0 } : undefined;
 }
 
 async function indexRolloutThreadMessages(
@@ -7122,6 +7330,7 @@ async function indexRolloutThreadMessages(
   threadId: string,
   workspacePath: string,
   rolloutPath: string,
+  page?: HistoryPageRequest,
 ): Promise<RolloutHistory> {
   const key = { rolloutPath, threadId, workspacePath };
   const fileStat = await stat(rolloutPath);
@@ -7173,22 +7382,60 @@ async function indexRolloutThreadMessages(
     await index.replaceIndex(key, state, indexedMessages);
   }
 
+  const transientMessages = range.trailingLine
+    ? createRolloutLineParser(threadId, workspacePath, parseRolloutParserState(state.parserState))
+        .processLine(range.trailingLine, indexedLines + 1)
+        .map((entry) => entry.message)
+    : [];
+
+  if (page) {
+    const cursor = parseRolloutCursor(page.beforeCursor);
+    if (page.beforeCursor && !cursor) {
+      // Cursor from a non-rollout source: page from the full list instead.
+      const all = (await index.loadMessages(key)).map((entry) =>
+        ChatMessageSchema.parse(JSON.parse(entry.messageJson)),
+      );
+      return pageRolloutHistory(
+        {
+          messageCountLowerBound: all.length + transientMessages.length,
+          messages: [...all, ...transientMessages],
+          rolloutPath,
+        },
+        page,
+      );
+    }
+    const storedPage = await index.loadMessagePage(key, {
+      beforeLineNumber: cursor?.beforeLineNumber,
+      beforeOrdinal: cursor?.beforeOrdinal,
+      limit: page.limit,
+    });
+    let messages = storedPage.messages.map((entry) =>
+      ChatMessageSchema.parse(JSON.parse(entry.messageJson)),
+    );
+    let hasMoreBefore = storedPage.hasMoreBefore;
+    if (!page.beforeCursor && transientMessages.length > 0) {
+      messages = [...messages, ...transientMessages];
+      if (messages.length > page.limit) {
+        messages = messages.slice(messages.length - page.limit);
+        hasMoreBefore = true;
+      }
+    }
+    return {
+      hasMoreBefore,
+      messageCountLowerBound: storedPage.totalCount + transientMessages.length,
+      messages,
+      olderCursor: hasMoreBefore ? (messages[0]?.id ?? null) : null,
+      paged: true,
+      rolloutPath,
+    };
+  }
+
   const storedMessages = reusable
     ? (await index.loadMessages(key)).map((entry) =>
         ChatMessageSchema.parse(JSON.parse(entry.messageJson)),
       )
     : parsed.map((entry) => entry.message);
-
-  let messages = storedMessages;
-  if (range.trailingLine) {
-    const transientParser = createRolloutLineParser(
-      threadId,
-      workspacePath,
-      parseRolloutParserState(state.parserState),
-    );
-    const transient = transientParser.processLine(range.trailingLine, indexedLines + 1);
-    messages = [...storedMessages, ...transient.map((entry) => entry.message)];
-  }
+  const messages = [...storedMessages, ...transientMessages];
 
   return { messageCountLowerBound: messages.length, messages, rolloutPath };
 }
@@ -7380,7 +7627,10 @@ function readRolloutThreadMessages(
   workspacePath = defaultWorkspacePath,
   selectedRolloutPath?: string,
 ): RolloutHistory {
-  const rolloutPath = resolveRolloutPath(threadId, selectedRolloutPath);
+  const rolloutPath =
+    selectedRolloutPath && selectedRolloutPath.endsWith(".jsonl") && existsSync(selectedRolloutPath)
+      ? selectedRolloutPath
+      : findRolloutFileForThread(threadId);
   if (!rolloutPath) {
     return { messageCountLowerBound: 0, messages: [], rolloutPath };
   }
@@ -7915,7 +8165,9 @@ function isRolloutMessageLine(line: string) {
 }
 
 function threadDetailResponse(input: {
+  hasMoreMessages?: boolean;
   messages: ChatMessage[];
+  olderMessagesCursor?: string | null;
   pendingInputRequests: PendingInputRequest[];
   thread: ThreadMetadata;
 }) {
@@ -7923,7 +8175,26 @@ function threadDetailResponse(input: {
     thread: input.thread,
     messages: input.messages,
     pendingInputRequests: input.pendingInputRequests,
+    ...(input.hasMoreMessages === undefined
+      ? {}
+      : {
+          hasMoreMessages: input.hasMoreMessages,
+          olderMessagesCursor: input.olderMessagesCursor ?? null,
+        }),
   });
+}
+
+const maxHistoryPageLimit = 500;
+
+function parseHistoryPageLimit(value: string | undefined, fallback?: number) {
+  if (value === undefined) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return fallback;
+  }
+  return Math.min(parsed, maxHistoryPageLimit);
 }
 
 const threadDetailLargeTextPreviewLimit = 8 * 1024;

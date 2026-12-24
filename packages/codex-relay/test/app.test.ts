@@ -7668,6 +7668,124 @@ describe("Codex Relay server routes", () => {
     }
   });
 
+  it("paginates thread history with limit and before cursor", async () => {
+    const workspacePath = await mkdtemp(join(tmpdir(), "codex-relay-workspace-"));
+    const codexHome = await mkdtemp(join(tmpdir(), "codex-relay-home-"));
+    const sessionsDir = join(codexHome, "sessions", "2026", "05", "02");
+    await mkdir(sessionsDir, { recursive: true });
+    const threadId = "app-thread-paged-history";
+    const rolloutPath = join(sessionsDir, `rollout-2026-05-02T00-00-00-${threadId}.jsonl`);
+    const line = (message: string, type: string, second: number) =>
+      JSON.stringify({
+        payload: { message, type },
+        timestamp: `2026-05-02T00:00:0${second}.000Z`,
+        type: "event_msg",
+      });
+    await writeFile(
+      rolloutPath,
+      `${[
+        JSON.stringify({
+          payload: { turn_id: "turn-paged", type: "task_started" },
+          timestamp: "2026-05-02T00:00:00.000Z",
+          type: "event_msg",
+        }),
+        line("prompt 1", "user_message", 1),
+        line("answer 1", "agent_message", 2),
+        line("prompt 2", "user_message", 3),
+        line("answer 2", "agent_message", 4),
+        line("prompt 3", "user_message", 5),
+        line("answer 3", "agent_message", 6),
+      ].join("\n")}\n`,
+    );
+    const previousCodexHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = codexHome;
+    const rolloutIndexPath = join(codexHome, "rollout-index.db");
+    const now = Date.now() / 1000;
+    const appThread = {
+      id: threadId,
+      createdAt: now,
+      cwd: workspacePath,
+      modelProvider: "gpt-5.5",
+      name: "Paged history thread",
+      path: rolloutPath,
+      preview: "Paged history thread",
+      source: "app",
+      status: { type: "notLoaded" },
+      updatedAt: now,
+    };
+    const createPagedApp = (thread: typeof appThread) =>
+      createApp({
+        appServer: {
+          listThreads: vi.fn<() => Promise<unknown[]>>(async () => [thread]),
+          onNotification() {
+            return () => undefined;
+          },
+          onRequest() {
+            return () => undefined;
+          },
+          readThread: vi.fn<() => Promise<typeof appThread>>(async () => thread),
+        } as never,
+        codex: createMockCodex(),
+        rolloutIndexPath,
+        workspacePath,
+      });
+    const contents = (body: { messages: { content: string }[] }) =>
+      body.messages.map((message) => message.content);
+
+    try {
+      const app = createPagedApp(appThread);
+
+      const latest = await (await app.request(`/v1/threads/${threadId}?limit=2`)).json();
+      expect(contents(latest)).toEqual(["prompt 3", "answer 3"]);
+      expect(latest.hasMoreMessages).toBe(true);
+      expect(latest.olderMessagesCursor).toBe(latest.messages[0].id);
+      expect(latest.thread.messageCount).toBe(6);
+
+      const older = await (
+        await app.request(
+          `/v1/threads/${threadId}/history?limit=2&before=${encodeURIComponent(latest.olderMessagesCursor)}`,
+        )
+      ).json();
+      expect(contents(older)).toEqual(["prompt 2", "answer 2"]);
+      expect(older.hasMoreMessages).toBe(true);
+
+      const oldest = await (
+        await app.request(
+          `/v1/threads/${threadId}/history?limit=2&before=${encodeURIComponent(older.olderMessagesCursor)}`,
+        )
+      ).json();
+      expect(contents(oldest)).toEqual(["prompt 1", "answer 1"]);
+      expect(oldest.hasMoreMessages).toBe(false);
+      expect(oldest.olderMessagesCursor).toBeNull();
+
+      // No limit still returns the full history with no paging fields.
+      const full = await (await app.request(`/v1/threads/${threadId}`)).json();
+      expect(contents(full)).toEqual([
+        "prompt 1",
+        "answer 1",
+        "prompt 2",
+        "answer 2",
+        "prompt 3",
+        "answer 3",
+      ]);
+      expect(full).not.toHaveProperty("hasMoreMessages");
+
+      // The index remembers the rollout path, so a fresh app instance
+      // finds the file without scanning the sessions directory.
+      const emptyHome = await mkdtemp(join(tmpdir(), "codex-relay-home-empty-"));
+      process.env.CODEX_HOME = emptyHome;
+      const { path: _path, ...threadWithoutPath } = appThread;
+      const relocated = await (
+        await createPagedApp(threadWithoutPath as typeof appThread).request(
+          `/v1/threads/${threadId}?limit=1`,
+        )
+      ).json();
+      expect(contents(relocated)).toEqual(["answer 3"]);
+    } finally {
+      process.env.CODEX_HOME = previousCodexHome;
+    }
+  });
+
   it("replaces fallback rollout history when app-server later reports a different path", async () => {
     const workspacePath = await mkdtemp(join(tmpdir(), "codex-relay-workspace-"));
     const codexHome = await mkdtemp(join(tmpdir(), "codex-relay-home-"));

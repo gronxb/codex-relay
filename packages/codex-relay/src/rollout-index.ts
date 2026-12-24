@@ -33,13 +33,24 @@ export type IndexedRolloutMessage = {
   ordinal: number;
 };
 
+export type RolloutMessagePage = {
+  hasMoreBefore: boolean;
+  messages: IndexedRolloutMessage[];
+  totalCount: number;
+};
+
 export type RolloutIndexStore = {
   appendIndex(
     key: RolloutIndexKey,
     state: RolloutFileState,
     messages: IndexedRolloutMessage[],
   ): Promise<void>;
+  findRolloutPath(threadId: string, workspacePath: string): Promise<string | undefined>;
   getFileState(key: RolloutIndexKey): Promise<RolloutFileState | undefined>;
+  loadMessagePage(
+    key: RolloutIndexKey,
+    page: { beforeLineNumber?: number; beforeOrdinal?: number; limit: number },
+  ): Promise<RolloutMessagePage>;
   loadMessages(key: RolloutIndexKey): Promise<IndexedRolloutMessage[]>;
   replaceIndex(
     key: RolloutIndexKey,
@@ -179,6 +190,69 @@ export function createRolloutIndexStore(path: string): RolloutIndexStore {
         parserState: String(row.parserState),
         tailHash: String(row.tailHash),
       };
+    },
+    async findRolloutPath(threadId, workspacePath) {
+      const db = await database();
+      const row = await db
+        .prepare(
+          `SELECT rollout_path AS rolloutPath
+           FROM rollout_files
+           WHERE thread_id = ? AND workspace_path = ?
+           ORDER BY updated_at DESC
+           LIMIT 1`,
+        )
+        .get(threadId, workspacePath);
+      return row ? String(row.rolloutPath) : undefined;
+    },
+    async loadMessagePage(key, page) {
+      const db = await database();
+      const countRow = await db
+        .prepare(
+          `SELECT COUNT(*) AS total FROM rollout_messages
+           WHERE thread_id = ? AND rollout_path = ? AND workspace_path = ?`,
+        )
+        .get(key.threadId, key.rolloutPath, key.workspacePath);
+      const totalCount = Number(countRow?.total ?? 0);
+      const beforeLine = page.beforeLineNumber;
+      const rows =
+        beforeLine === undefined
+          ? await db
+              .prepare(
+                `SELECT line_number AS lineNumber, ordinal, message_json AS messageJson
+                 FROM rollout_messages
+                 WHERE thread_id = ? AND rollout_path = ? AND workspace_path = ?
+                 ORDER BY line_number DESC, ordinal DESC
+                 LIMIT ?`,
+              )
+              .all(key.threadId, key.rolloutPath, key.workspacePath, page.limit + 1)
+          : await db
+              .prepare(
+                `SELECT line_number AS lineNumber, ordinal, message_json AS messageJson
+                 FROM rollout_messages
+                 WHERE thread_id = ? AND rollout_path = ? AND workspace_path = ?
+                   AND (line_number < ? OR (line_number = ? AND ordinal < ?))
+                 ORDER BY line_number DESC, ordinal DESC
+                 LIMIT ?`,
+              )
+              .all(
+                key.threadId,
+                key.rolloutPath,
+                key.workspacePath,
+                beforeLine,
+                beforeLine,
+                page.beforeOrdinal ?? 0,
+                page.limit + 1,
+              );
+      const hasMoreBefore = rows.length > page.limit;
+      const messages = rows
+        .slice(0, page.limit)
+        .map((row) => ({
+          lineNumber: Number(row.lineNumber),
+          messageJson: String(row.messageJson),
+          ordinal: Number(row.ordinal),
+        }))
+        .reverse();
+      return { hasMoreBefore, messages, totalCount };
     },
     async loadMessages(key) {
       const db = await database();

@@ -30,6 +30,7 @@ import {
   SubmitThreadInputResponseSchema,
   ThreadContextWindowResponseSchema,
   ThreadDetailResponseSchema,
+  ThreadHistoryResponseSchema,
   ThreadGoalResponseSchema,
   ThreadMessageDetailResponseSchema,
   RegisterPushNotificationRequestSchema,
@@ -75,6 +76,7 @@ import {
   type SubmitThreadInputResponse,
   type ThreadContextWindowResponse,
   type ThreadDetailResponse,
+  type ThreadHistoryResponse,
   type ThreadGoalResponse,
   type ThreadMessageDetailField,
   type ThreadMessageDetailResponse,
@@ -918,12 +920,36 @@ export async function getRateLimits(): Promise<RateLimitsResponse> {
 
 export async function getThread(
   threadId: string,
-  options: { refresh?: boolean } = {},
+  options: { limit?: number; refresh?: boolean } = {},
 ): Promise<ThreadDetailResponse> {
-  const path = options.refresh
-    ? `${apiPaths.thread(threadId)}?refresh=true`
-    : apiPaths.thread(threadId);
+  const params = new URLSearchParams();
+  if (options.refresh) {
+    params.set("refresh", "true");
+  }
+  if (options.limit) {
+    params.set("limit", String(options.limit));
+  }
+  const query = params.toString();
+  const path = query ? `${apiPaths.thread(threadId)}?${query}` : apiPaths.thread(threadId);
   return request(path, undefined, ThreadDetailResponseSchema.parse);
+}
+
+export async function getThreadHistory(
+  threadId: string,
+  options: { before?: string; limit?: number } = {},
+): Promise<ThreadHistoryResponse> {
+  const params = new URLSearchParams();
+  if (options.limit) {
+    params.set("limit", String(options.limit));
+  }
+  if (options.before) {
+    params.set("before", options.before);
+  }
+  const query = params.toString();
+  const path = query
+    ? `${apiPaths.threadHistory(threadId)}?${query}`
+    : apiPaths.threadHistory(threadId);
+  return request(path, undefined, ThreadHistoryResponseSchema.parse);
 }
 
 export async function rewindThread(

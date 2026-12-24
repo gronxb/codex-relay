@@ -51,8 +51,29 @@ export function mergeThreadDetailState(
     return response;
   }
   const messages = mergeMessages(current.messages, response.messages);
+  // Keep paging state pointing at the oldest loaded message. A fresh
+  // latest-page response must not rewind the cursor past older pages the
+  // user already loaded, and a full-history response (no paging fields)
+  // means there is nothing older left to fetch.
+  const currentHasOlderLoaded =
+    current.messages.length > 0 &&
+    response.messages.length > 0 &&
+    current.messages[0]!.createdAt < response.messages[0]!.createdAt;
+  const paging =
+    response.hasMoreMessages === undefined
+      ? { hasMoreMessages: false, olderMessagesCursor: null }
+      : currentHasOlderLoaded && current.hasMoreMessages !== undefined
+        ? {
+            hasMoreMessages: current.hasMoreMessages,
+            olderMessagesCursor: current.olderMessagesCursor ?? null,
+          }
+        : {
+            hasMoreMessages: response.hasMoreMessages,
+            olderMessagesCursor: response.olderMessagesCursor ?? null,
+          };
   return {
     ...response,
+    ...paging,
     thread: preferredThreadSnapshot(current.thread, response.thread),
     messages,
   };

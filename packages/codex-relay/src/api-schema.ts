@@ -720,6 +720,17 @@ export const ThreadDetailResponseSchema = z.object({
   thread: ThreadSummarySchema,
   messages: z.array(ChatMessageSchema),
   pendingInputRequests: z.array(PendingInputRequestSchema).default([]),
+  // Present only when the request asked for a page (limit query param).
+  // olderMessagesCursor is the cursor to pass as `before` for the next
+  // older page, or null when the returned page reaches the start.
+  hasMoreMessages: z.boolean().optional(),
+  olderMessagesCursor: z.string().nullable().optional(),
+});
+
+export const ThreadHistoryResponseSchema = z.object({
+  messages: z.array(ChatMessageSchema),
+  hasMoreMessages: z.boolean(),
+  olderMessagesCursor: z.string().nullable(),
 });
 
 export const ThreadMessageDetailFieldSchema = z.enum(["output", "patch"]);
@@ -1075,6 +1086,7 @@ function escapePromptSkillRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 export type ThreadDetailResponse = z.infer<typeof ThreadDetailResponseSchema>;
+export type ThreadHistoryResponse = z.infer<typeof ThreadHistoryResponseSchema>;
 export type ThreadMessageDetailField = z.infer<typeof ThreadMessageDetailFieldSchema>;
 export type ThreadMessageDetailResponse = z.infer<typeof ThreadMessageDetailResponseSchema>;
 export type StreamThreadRunEvent = z.infer<typeof StreamThreadRunEventSchema>;
@@ -1118,6 +1130,7 @@ export const apiPaths = {
     `/v1/attachments/images/${encodeURIComponent(attachmentId)}`,
   threads: "/v1/threads",
   thread: (threadId: string) => `/v1/threads/${encodeURIComponent(threadId)}`,
+  threadHistory: (threadId: string) => `/v1/threads/${encodeURIComponent(threadId)}/history`,
   threadArchive: (threadId: string) => `/v1/threads/${encodeURIComponent(threadId)}`,
   threadName: (threadId: string) => `/v1/threads/${encodeURIComponent(threadId)}/name`,
   threadRollback: (threadId: string) => `/v1/threads/${encodeURIComponent(threadId)}/rollback`,
@@ -1228,6 +1241,13 @@ export function createOpenApiDocument() {
               in: "query",
               schema: { type: "boolean" },
             },
+            {
+              name: "limit",
+              in: "query",
+              description:
+                "Return only the most recent `limit` messages, with hasMoreMessages and olderMessagesCursor for paging older history. Omit for full history.",
+              schema: { type: "integer", minimum: 1, maximum: 500 },
+            },
           ],
           responses: {
             "200": jsonResponse("ThreadDetailResponse"),
@@ -1248,6 +1268,34 @@ export function createOpenApiDocument() {
             "200": jsonResponse("ArchiveThreadResponse"),
             "404": jsonResponse("ErrorResponse"),
             "502": jsonResponse("ErrorResponse"),
+          },
+        },
+      },
+      "/v1/threads/{threadId}/history": {
+        get: {
+          summary: "Read a page of older thread history before a cursor",
+          parameters: [
+            {
+              name: "threadId",
+              in: "path",
+              required: true,
+              schema: { type: "string" },
+            },
+            {
+              name: "limit",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 500, default: 100 },
+            },
+            {
+              name: "before",
+              in: "query",
+              description: "Cursor from a previous page (olderMessagesCursor).",
+              schema: { type: "string" },
+            },
+          ],
+          responses: {
+            "200": jsonResponse("ThreadHistoryResponse"),
+            "404": jsonResponse("ErrorResponse"),
           },
         },
       },
@@ -1958,6 +2006,17 @@ export function createOpenApiDocument() {
               type: "array",
               items: { $ref: "#/components/schemas/PendingInputRequest" },
             },
+            hasMoreMessages: { type: "boolean" },
+            olderMessagesCursor: { type: ["string", "null"] },
+          },
+        },
+        ThreadHistoryResponse: {
+          type: "object",
+          required: ["messages", "hasMoreMessages", "olderMessagesCursor"],
+          properties: {
+            messages: { type: "array", items: { $ref: "#/components/schemas/ChatMessage" } },
+            hasMoreMessages: { type: "boolean" },
+            olderMessagesCursor: { type: ["string", "null"] },
           },
         },
         ThreadMessageDetailResponse: {
