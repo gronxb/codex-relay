@@ -57,7 +57,10 @@ const queryClient = new QueryClient({
     },
     queries: {
       retry: 1,
-      staleTime: 0,
+      // Most server state tolerates being a few seconds old. Realtime
+      // queries (thread detail, queued inputs, context window) opt out
+      // with staleTime: 0, and explicit refresh paths bypass the cache.
+      staleTime: 30_000,
     },
   },
 });

@@ -97,6 +97,8 @@ import {
   fetchThreadState,
   fetchThreadsState,
   fetchWorkspaceChangesState,
+  modelsStaleTimeMs,
+  rateLimitsStaleTimeMs,
   optimisticallySteerQueuedInputState,
   removePendingInputRequestState,
   removeQueuedThreadInputServerState,
@@ -445,11 +447,13 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     queryKey: serverStateKeys.models(),
     queryFn: serverStateQueryFns.models,
     enabled: false,
+    staleTime: modelsStaleTimeMs,
   });
   const rateLimitsQuery = useQuery({
     queryKey: serverStateKeys.rateLimits(),
     queryFn: serverStateQueryFns.rateLimits,
     enabled: false,
+    staleTime: rateLimitsStaleTimeMs,
   });
   const activeThreadDetailQuery = useQuery({
     queryKey: activeThreadId
@@ -457,6 +461,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       : [...serverStateKeys.threads(), "__inactive__", "detail"],
     queryFn: ({ queryKey }) => fetchThreadQueryState(queryClient, String(queryKey[3] ?? "")),
     enabled: Boolean(activeThreadId),
+    staleTime: 0,
   });
   const queuedInputsQuery = useQuery({
     queryKey: activeThreadId
@@ -464,6 +469,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       : [...serverStateKeys.threads(), "__inactive__", "queued-inputs"],
     queryFn: ({ queryKey }) => serverStateQueryFns.queuedInputs(String(queryKey[3] ?? "")),
     enabled: Boolean(activeThreadId),
+    staleTime: 0,
   });
   const contextWindowQuery = useQuery({
     queryKey: activeThreadId
@@ -471,6 +477,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       : [...serverStateKeys.threads(), "__inactive__", "context-window"],
     queryFn: ({ queryKey }) => serverStateQueryFns.contextWindow(String(queryKey[3] ?? "")),
     enabled: Boolean(activeThreadId),
+    staleTime: 0,
   });
 
   const workspacePath = statusQuery.data?.workspacePath;
@@ -497,7 +504,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     queryKey: ["codex-relay-skills", serverUrl, activeWorkspacePath ?? null],
     queryFn: () => listSkills(activeWorkspacePath),
     enabled: Boolean(activeWorkspacePath && hasPairedSession),
-    staleTime: 30_000,
+    staleTime: 60_000,
   });
   const skills = useMemo(
     () => skillsQuery.data?.skills ?? EMPTY_SKILLS,
@@ -689,7 +696,9 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
 
   const refreshUsageStatus = useCallback(
     async (threadId = chatStore$.activeThreadId.peek()) => {
-      const rateLimitsResponse = await safeAsyncValue(() => fetchRateLimitsState(queryClient));
+      const rateLimitsResponse = await safeAsyncValue(() =>
+        fetchRateLimitsState(queryClient, { staleTime: 0 }),
+      );
       const contextResponse = threadId
         ? await safeAsyncValue(() => fetchContextWindowState(queryClient, threadId))
         : undefined;
@@ -720,9 +729,9 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         const [response, modelsResponse, rateLimitsResponse] = await runConnectionRefresh(
           fetchCurrentStatus(),
           Promise.all([
-            fetchThreadsState(queryClient),
-            fetchModelsState(queryClient),
-            fetchRateLimitsState(queryClient).catch(() => undefined),
+            fetchThreadsState(queryClient, { staleTime: 0 }),
+            fetchModelsState(queryClient, { staleTime: 0 }),
+            fetchRateLimitsState(queryClient, { staleTime: 0 }).catch(() => undefined),
           ]),
           (status) => {
             applyStatusFromServer(status);
