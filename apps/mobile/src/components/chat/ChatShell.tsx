@@ -39,10 +39,12 @@ export function ChatShell({
   contextWindowUsage,
   collaborationMode,
   goal,
+  hasOlderMessages,
   horizontalSafeArea = true,
   inputNativeID,
   isAttachingImage,
   isLoadingMessages,
+  isLoadingOlderMessages,
   isRunning,
   leadingAction,
   messages,
@@ -53,6 +55,7 @@ export function ChatShell({
   onImplementPlan,
   onIgnoreInputRequest,
   onOpenMarkdownAttachment,
+  onLoadOlderMessages,
   onMessageCopied,
   onMessageRewind,
   onRefreshUsageStatus,
@@ -85,10 +88,12 @@ export function ChatShell({
   contextWindowUsage?: ContextWindowUsage;
   collaborationMode: ThreadCollaborationMode;
   goal?: ThreadGoal | null;
+  hasOlderMessages?: boolean;
   horizontalSafeArea?: boolean;
   inputNativeID: string;
   isAttachingImage: boolean;
   isLoadingMessages?: boolean;
+  isLoadingOlderMessages?: boolean;
   isRunning: boolean;
   leadingAction: ChatShellAction;
   messages: ChatMessage[];
@@ -98,6 +103,7 @@ export function ChatShell({
   onAddPlanContext?: (context: string) => void;
   onImplementPlan?: () => void;
   onIgnoreInputRequest?: (request: PendingInputRequest) => void;
+  onLoadOlderMessages?: () => void;
   onMessageCopied?: () => void;
   onMessageRewind?: (message: ChatMessage) => void;
   onOpenMarkdownAttachment?: (target: WorkspaceMarkdownPreviewTarget) => void;
@@ -170,7 +176,10 @@ export function ChatShell({
           >
             <View style={styles.timeline}>
               <MessageTimeline
+                hasOlderMessages={hasOlderMessages}
                 isLoading={isLoadingMessages}
+                isLoadingOlderMessages={isLoadingOlderMessages}
+                onLoadOlderMessages={onLoadOlderMessages}
                 isRunning={isRunning}
                 keyboardLayoutFrozen={isKeyboardLayoutFrozen}
                 messages={visibleMessages}

@@ -31,6 +31,7 @@ import {
   getRateLimits,
   getStatus,
   getThread,
+  getThreadHistory,
   getThreadContextWindow,
   getVersion,
   getWorkspaceChanges,
@@ -111,19 +112,28 @@ export function fetchRateLimitsState(queryClient: QueryClient) {
   });
 }
 
+export const threadHistoryPageSize = 100;
+
 export async function fetchThreadState(
   queryClient: QueryClient,
   threadId: string,
   options: { refresh?: boolean } = {},
 ) {
   if (options.refresh) {
-    const response = await getThread(threadId, { refresh: true });
+    const response = await getThread(threadId, {
+      limit: threadHistoryPageSize,
+      refresh: true,
+    });
     setThreadDetailState(
       queryClient,
       response.thread,
       response.messages,
       response.pendingInputRequests,
-      { replaceMessages: true },
+      {
+        hasMoreMessages: response.hasMoreMessages,
+        olderMessagesCursor: response.olderMessagesCursor,
+        replaceMessages: true,
+      },
     );
     return response;
   }
@@ -134,13 +144,40 @@ export async function fetchThreadState(
 }
 
 export async function fetchThreadQueryState(queryClient: QueryClient, threadId: string) {
-  const response = await getThread(threadId);
+  const response = await getThread(threadId, { limit: threadHistoryPageSize });
   const merged = mergeThreadDetailState(
     queryClient.getQueryData<ThreadDetailResponse>(serverStateKeys.thread(threadId)),
     response,
   );
   upsertThreadState(queryClient, merged.thread);
   return merged;
+}
+
+/**
+ * Loads the next older page of history into the thread detail cache.
+ * Returns false when there is nothing older to load.
+ */
+export async function fetchOlderThreadHistoryState(queryClient: QueryClient, threadId: string) {
+  const current = queryClient.getQueryData<ThreadDetailResponse>(serverStateKeys.thread(threadId));
+  if (!current?.hasMoreMessages || !current.olderMessagesCursor) {
+    return false;
+  }
+  const page = await getThreadHistory(threadId, {
+    before: current.olderMessagesCursor,
+    limit: threadHistoryPageSize,
+  });
+  queryClient.setQueryData<ThreadDetailResponse>(serverStateKeys.thread(threadId), (latest) => {
+    if (!latest || latest.thread.id !== threadId) {
+      return latest;
+    }
+    return mergeThreadDetailState(latest, {
+      ...latest,
+      messages: page.messages,
+      hasMoreMessages: page.hasMoreMessages,
+      olderMessagesCursor: page.olderMessagesCursor,
+    });
+  });
+  return page.messages.length > 0;
 }
 
 export function fetchQueuedInputsState(queryClient: QueryClient, threadId: string) {
@@ -434,13 +471,23 @@ export function setThreadDetailState(
   thread: ThreadSummary,
   messages: ChatMessage[],
   pendingInputRequests: ThreadDetailResponse["pendingInputRequests"] = [],
-  options: { replaceMessages?: boolean } = {},
+  options: {
+    hasMoreMessages?: boolean;
+    olderMessagesCursor?: string | null;
+    replaceMessages?: boolean;
+  } = {},
 ) {
   upsertThreadState(queryClient, thread);
   const response: ThreadDetailResponse = {
     thread,
     messages,
     pendingInputRequests,
+    ...(options.hasMoreMessages === undefined
+      ? {}
+      : {
+          hasMoreMessages: options.hasMoreMessages,
+          olderMessagesCursor: options.olderMessagesCursor ?? null,
+        }),
   };
   queryClient.setQueryData<ThreadDetailResponse>(serverStateKeys.thread(thread.id), (current) =>
     options.replaceMessages ? response : mergeThreadDetailState(current, response),

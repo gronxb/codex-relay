@@ -53,22 +53,28 @@ const TIMELINE_CONTENT_SETTLE_OFFSET = 10;
 
 export function MessageTimeline({
   bottomAccessoryHeight = 0,
+  hasOlderMessages = false,
   isLoading,
+  isLoadingOlderMessages = false,
   isRunning,
   keyboardLayoutFrozen = false,
   messages,
   onKeyboardDismissRequest,
+  onLoadOlderMessages,
   onMessageCopied,
   onMessageRewind,
   onOpenMarkdownAttachment,
   threadId,
 }: {
   bottomAccessoryHeight?: number;
+  hasOlderMessages?: boolean;
   isLoading?: boolean;
+  isLoadingOlderMessages?: boolean;
   isRunning: boolean;
   keyboardLayoutFrozen?: boolean;
   messages: ChatMessage[];
   onKeyboardDismissRequest?: () => void;
+  onLoadOlderMessages?: () => void;
   onMessageCopied?: () => void;
   onMessageRewind?: (message: ChatMessage) => void;
   onOpenMarkdownAttachment?: (target: WorkspaceMarkdownPreviewTarget) => void;
@@ -207,6 +213,15 @@ export function MessageTimeline({
               maintainScrollAtEndThreshold={MAINTAIN_SCROLL_AT_END_THRESHOLD}
               maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
               onLoad={handleTimelineLoad}
+              onStartReached={hasOlderMessages ? onLoadOlderMessages : undefined}
+              onStartReachedThreshold={0.5}
+              ListHeaderComponent={
+                isLoadingOlderMessages ? (
+                  <View style={styles.olderLoading}>
+                    <ActivityIndicator color={Colors.dark.textSecondary} size="small" />
+                  </View>
+                ) : null
+              }
               recycleItems={false}
               scrollEventThrottle={48}
               showsVerticalScrollIndicator={false}
@@ -262,6 +277,10 @@ function LoadingConversation() {
 }
 
 const styles = StyleSheet.create({
+  olderLoading: {
+    alignItems: "center",
+    paddingVertical: Spacing.two,
+  },
   content: {
     paddingBottom: Spacing.two,
     paddingHorizontal: Spacing.four,
